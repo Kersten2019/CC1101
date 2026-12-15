@@ -13,7 +13,7 @@
 #include <esp_system.h>
 #include "board_pins.h"
 
-constexpr char VERSION[] = "0.1.0-alpha.5";
+constexpr char VERSION[] = "0.1.0-alpha.6";
 TFT_eSPI tft;
 RotaryEncoder encoder(ENC_A, ENC_B, RotaryEncoder::LatchMode::TWO03);
 SPIClass radioSPI(HSPI);
@@ -264,11 +264,8 @@ void setup() {
   radioSPI.begin(SPI_SCK_PIN,SPI_MISO_PIN,SPI_MOSI_PIN);
   radioStatus=radio.begin(433.92);
   if(radioStatus==0)radio.standby();
-#ifdef INITIAL_PROVISION
-  fsOK=LittleFS.begin(true,"/littlefs",10,"littlefs");
-#else
+  // Never format automatically; preserve existing recordings on mount failure.
   fsOK=LittleFS.begin(false,"/littlefs",10,"littlefs");
-#endif
   if(fsOK)LittleFS.mkdir("/signals");
   secret=randomHex();token=randomHex();
   ssid="CC1101-Setup-"+String((uint32_t)ESP.getEfuseMac(),HEX).substring(0,6);
