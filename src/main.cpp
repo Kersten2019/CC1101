@@ -4,19 +4,28 @@
 #include <RotaryEncoder.h>
 #include <RadioLib.h>
 #include <WiFi.h>
+#include <Preferences.h>
+#include <DNSServer.h>
+#include <ESPmDNS.h>
 #include <WebServer.h>
 #include <LittleFS.h>
 #include <Update.h>
 #include <esp_system.h>
 #include "board_pins.h"
 
-constexpr char VERSION[] = "0.1.0-alpha.2";
+constexpr char VERSION[] = "0.1.0-alpha.3";
 TFT_eSPI tft;
 RotaryEncoder encoder(ENC_A, ENC_B, RotaryEncoder::LatchMode::TWO03);
 SPIClass radioSPI(HSPI);
 CC1101 radio = new Module(RF_CS, RF_GDO0, RADIOLIB_NC, RF_GDO2, radioSPI);
 WebServer web(80);
 String secret, token, ssid;
+Preferences prefs;
+DNSServer dns;
+bool setupMode=false, prefsOK=false;
+String savedSSID, savedPassword;
+unsigned long lostSince=0;
+void render();
 bool fsOK=false, wifiOK=false, uploadOK=false, otaOK=false;
 int radioStatus=-1, page=-1, selected=0, firstVisible=0;
 constexpr int MENU_COUNT=8, VISIBLE_ROWS=6;
@@ -34,12 +43,13 @@ String randomHex() {
   return b;
 }
 bool auth() {
+  if(setupMode){web.send(403,"text/plain","Setup only");return false;}
   if(web.authenticate("admin",secret.c_str())) return true;
   web.requestAuthentication();
   return false;
 }
 bool allowed() {
-  return web.authenticate("admin",secret.c_str()) && web.hasArg("token") && web.arg("token")==token;
+  return !setupMode && web.authenticate("admin",secret.c_str()) && web.hasArg("token") && web.arg("token")==token;
 }
 bool validName(const String& n) {
   if(!n.length() || n.length()>48 || n=="." || n=="..") return false;
@@ -76,16 +86,17 @@ void render() {
   } else {
     tft.drawString(menuItems[page],8,60,2);
     if(page==5) {
-      tft.drawString(ssid,8,90,2);
-      tft.drawString("Passwort:",8,114,2);
-      tft.drawString(secret,8,136,2);
-      tft.drawString(WiFi.softAPIP().toString(),8,162,2);
-      tft.drawString("Web-Login: admin",8,186,2);
+      tft.drawString(setupMode?"Setup: offener AP":"WLAN Client",8,84,2);
+      tft.drawString(setupMode?ssid:savedSSID,8,106,2);
+      tft.drawString(setupMode?"Setup-Code:":"Web-Passwort:",8,130,2);
+      tft.drawString(secret,8,152,2);
+      tft.drawString((setupMode?WiFi.softAPIP():WiFi.localIP()).toString(),8,178,2);
+      tft.drawString(setupMode?"Browser: Setup":"Web-Login: admin",8,202,2);
     } else if(page==7) {
       tft.drawString("433.920 MHz",8,90,2);
       tft.drawString(radioStatus==0?"CC1101: OK":"CC1101: FEHLER",8,114,2);
       tft.drawString("LittleFS: "+String(fsOK?"OK":"FEHLER"),8,138,2);
-      tft.drawString("WLAN: "+String(wifiOK?"AP":"FEHLER"),8,162,2);
+      tft.drawString("WLAN: "+String(setupMode?"Setup":(WiFi.status()==WL_CONNECTED?"Client":"Offline")),8,162,2);
     } else if(page==4) {
       tft.drawString(fsOK?"LittleFS: OK":"LittleFS: FEHLER",8,90,2);
       if(fsOK) {
@@ -104,8 +115,70 @@ void render() {
   tft.drawString("RF STANDBY",8,302,2);
 }
 
+String htmlEscape(const String& in) {
+  String out;
+  for(unsigned i=0;i<in.length();i++){
+    switch(in[i]){
+      case '&':out+="&amp;";break;case '<':out+="&lt;";break;
+      case '>':out+="&gt;";break;case '"':out+="&quot;";break;
+      case 39:out+="&#39;";break;default:out+=in[i];
+    }
+  }
+  return out;
+}
+void startSetup(){
+  MDNS.end();
+  WiFi.disconnect(false,false);
+  WiFi.mode(WIFI_AP_STA);
+  wifiOK=WiFi.softAP(ssid.c_str());
+  setupMode=true;
+  if(wifiOK)dns.start(53,"*",WiFi.softAPIP());
+}
+bool connectStation(const String& name,const String& password){
+  WiFi.begin(name.c_str(),password.c_str());
+  unsigned long start=millis();
+  while(WiFi.status()!=WL_CONNECTED && millis()-start<18000){delay(100);}
+  return WiFi.status()==WL_CONNECTED;
+}
+void setupPortal(){
+  String h="<!doctype html><meta name='viewport' content='width=device-width,initial-scale=1'><title>RF Studio WLAN</title><style>body{background:#252525;color:#eee;font:16px sans-serif;max-width:440px;margin:20px auto;padding:16px}input,select,button{box-sizing:border-box;width:100%;padding:12px;margin:6px 0}button{background:#178844;color:white;border:0}</style><h1>RF Studio</h1><h2>WLAN konfigurieren</h2><p>Offener Setup-AP. Nur in vertrauenswuerdiger Umgebung verwenden.</p><form method='post' action='/wifi/save'><label>Netzwerk</label><select onchange='document.getElementById(&quot;ssid&quot;).value=this.value'><option value=''>Bitte waehlen</option>";
+  int n=WiFi.scanNetworks(false,true);
+  for(int i=0;i<n;i++){
+    String name=WiFi.SSID(i);
+    if(name.length())h+="<option value='"+htmlEscape(name)+"'>"+htmlEscape(name)+" ("+String(WiFi.RSSI(i))+" dBm)</option>";
+  }
+  WiFi.scanDelete();
+  h+="</select><label>SSID (auch manuell)</label><input id='ssid' name='ssid' maxlength='32' required><label>WLAN-Passwort</label><input name='password' type='password' maxlength='64'><label>Setup-Code vom Display (WLAN / OTA)</label><input name='code' required autocomplete='off'><button>Speichern und verbinden</button></form><a style='color:white' href='/'>Erneut suchen</a>";
+  web.sendHeader("Cache-Control","no-store");
+  web.send(200,"text/html",h);
+}
 void setupWeb() {
+  web.on("/wifi/save",HTTP_POST,[]{
+    if(!setupMode||!prefsOK||web.arg("code")!=secret){web.send(403,"text/plain","Setup-Code falsch oder NVS nicht verfuegbar");return;}
+    String name=web.arg("ssid"), password=web.arg("password");
+    if(!name.length()||name.length()>32||password.length()>64){web.send(400);return;}
+    if(!connectStation(name,password)){
+      WiFi.disconnect(false,false);
+      web.send(400,"text/html","Verbindung fehlgeschlagen. <a href='/'>Zurueck</a>");return;
+    }
+    // Store both values as one NVS blob to avoid partially updated credentials.
+    String credentials=name+"\n"+password;
+    if(prefs.putString("wifi",credentials)==0){web.send(500,"text/plain","NVS write failed");return;}
+    savedSSID=name;savedPassword=password;
+    if(fsOK){
+      LittleFS.mkdir("/config");
+      File f=LittleFS.open("/config/wifi.conf","w");
+      if(f){f.println("hostname=cc1101");f.println("ssid="+name);f.println("credentials=NVS");f.close();}
+    }
+    web.send(200,"text/html","WLAN gespeichert. Verbinde dich mit deinem Heimnetz. IP: "+WiFi.localIP().toString()+" – cc1101.local");
+    rebootAt=millis()+2000;
+  });
+  web.onNotFound([](){
+    if(setupMode){web.sendHeader("Location","http://192.168.4.1/");web.send(302);}
+    else web.send(404);
+  });
   web.on("/",HTTP_GET,[]{
+    if(setupMode){setupPortal();return;}
     if(!auth())return;
     String h="<!doctype html><meta name='viewport' content='width=device-width,initial-scale=1'><title>RF Studio</title><style>body{background:#101820;color:#eee;font:16px sans-serif;max-width:680px;margin:24px auto;padding:16px}a{color:#5ee0ae}input,button{margin:8px 0;max-width:100%}</style><h1>RF Studio</h1><p>Version: "+String(VERSION)+" | CC1101: "+String(radioStatus)+"</p>";
     if(fsOK) {
@@ -194,9 +267,23 @@ void setup() {
 #endif
   if(fsOK)LittleFS.mkdir("/signals");
   secret=randomHex();token=randomHex();
-  ssid="RFStudio-"+String((uint32_t)ESP.getEfuseMac(),HEX).substring(0,6);
-  WiFi.mode(WIFI_AP);
-  wifiOK=WiFi.softAP(ssid.c_str(),secret.c_str());
+  ssid="RFStudio-Setup-"+String((uint32_t)ESP.getEfuseMac(),HEX).substring(0,6);
+  prefsOK=prefs.begin("rfstudio",false);
+  if(prefsOK){
+    String credentials=prefs.getString("wifi","");
+    int split=credentials.indexOf('\n');
+    if(split>0){savedSSID=credentials.substring(0,split);savedPassword=credentials.substring(split+1);}
+    String admin=prefs.getString("admin","");
+    if(admin.length()>=16)secret=admin;
+    else prefs.putString("admin",secret);
+  }
+  WiFi.persistent(false);
+  WiFi.mode(WIFI_STA);
+  WiFi.setHostname("cc1101");
+  if(digitalRead(USER_KEY)!=LOW && savedSSID.length() && connectStation(savedSSID,savedPassword)){
+    wifiOK=true;setupMode=false;WiFi.setAutoReconnect(true);
+    if(MDNS.begin("cc1101"))MDNS.addService("http","tcp",80);
+  }else startSetup();
   if(wifiOK)setupWeb();
   Serial.printf("RF=%d FS=%d AP=%d IP=%s\n",radioStatus,fsOK,wifiOK,WiFi.softAPIP().toString().c_str());
   render();
@@ -223,7 +310,13 @@ void loop() {
       render();
     }
   }
+  if(setupMode)dns.processNextRequest();
   if(wifiOK)web.handleClient();
+  if(!setupMode){
+    if(WiFi.status()==WL_CONNECTED)lostSince=0;
+    else if(!lostSince)lostSince=millis();
+    else if(millis()-lostSince>30000){startSetup();render();}
+  }
   if(rebootAt && (int32_t)(millis()-rebootAt)>=0)ESP.restart();
   delay(1);
 }
