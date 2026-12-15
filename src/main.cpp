@@ -13,7 +13,7 @@
 #include <esp_system.h>
 #include "board_pins.h"
 
-constexpr char VERSION[] = "0.1.0-alpha.3";
+constexpr char VERSION[] = "0.1.0-alpha.4";
 TFT_eSPI tft;
 RotaryEncoder encoder(ENC_A, ENC_B, RotaryEncoder::LatchMode::TWO03);
 SPIClass radioSPI(HSPI);
@@ -66,7 +66,7 @@ void render() {
   digitalWrite(SD_CS,HIGH);
   tft.fillScreen(TFT_BLACK);
   tft.setTextColor(TFT_GREEN,TFT_BLACK);
-  tft.drawString("RF STUDIO",8,8,2);
+  tft.drawString("T-Embedded CC1101",8,8,2);
   tft.drawString(VERSION,8,28,2);
   tft.drawFastHLine(8,50,154,TFT_DARKGREY);
   tft.setTextColor(TFT_WHITE,TFT_BLACK);
@@ -141,7 +141,7 @@ bool connectStation(const String& name,const String& password){
   return WiFi.status()==WL_CONNECTED;
 }
 void setupPortal(){
-  String h="<!doctype html><meta name='viewport' content='width=device-width,initial-scale=1'><title>RF Studio WLAN</title><style>body{background:#252525;color:#eee;font:16px sans-serif;max-width:440px;margin:20px auto;padding:16px}input,select,button{box-sizing:border-box;width:100%;padding:12px;margin:6px 0}button{background:#178844;color:white;border:0}</style><h1>RF Studio</h1><h2>WLAN konfigurieren</h2><p>Offener Setup-AP. Nur in vertrauenswuerdiger Umgebung verwenden.</p><form method='post' action='/wifi/save'><label>Netzwerk</label><select onchange='document.getElementById(&quot;ssid&quot;).value=this.value'><option value=''>Bitte waehlen</option>";
+  String h="<!doctype html><meta name='viewport' content='width=device-width,initial-scale=1'><title>T-Embedded CC1101 WLAN</title><style>body{background:#252525;color:#eee;font:16px sans-serif;max-width:440px;margin:20px auto;padding:16px}input,select,button{box-sizing:border-box;width:100%;padding:12px;margin:6px 0}button{background:#178844;color:white;border:0}</style><h1>T-Embedded CC1101</h1><h2>WLAN konfigurieren</h2><p>Offener Setup-AP. Nur in vertrauenswuerdiger Umgebung verwenden.</p><form method='post' action='/wifi/save'><label>Netzwerk</label><select onchange='document.getElementById(&quot;ssid&quot;).value=this.value'><option value=''>Bitte waehlen</option>";
   int n=WiFi.scanNetworks(false,true);
   for(int i=0;i<n;i++){
     String name=WiFi.SSID(i);
@@ -180,7 +180,7 @@ void setupWeb() {
   web.on("/",HTTP_GET,[]{
     if(setupMode){setupPortal();return;}
     if(!auth())return;
-    String h="<!doctype html><meta name='viewport' content='width=device-width,initial-scale=1'><title>RF Studio</title><style>body{background:#101820;color:#eee;font:16px sans-serif;max-width:680px;margin:24px auto;padding:16px}a{color:#5ee0ae}input,button{margin:8px 0;max-width:100%}</style><h1>RF Studio</h1><p>Version: "+String(VERSION)+" | CC1101: "+String(radioStatus)+"</p>";
+    String h="<!doctype html><meta name='viewport' content='width=device-width,initial-scale=1'><title>T-Embedded CC1101</title><style>body{background:#101820;color:#eee;font:16px sans-serif;max-width:680px;margin:24px auto;padding:16px}a{color:#5ee0ae}input,button{margin:8px 0;max-width:100%}</style><h1>T-Embedded CC1101</h1><p>Version: "+String(VERSION)+" | CC1101: "+String(radioStatus)+"</p>";
     if(fsOK) {
       h+="<p>LittleFS: "+String(LittleFS.usedBytes())+" / "+String(LittleFS.totalBytes())+" bytes</p><h2>Dateien</h2>";
       File dir=LittleFS.open("/signals");
@@ -267,7 +267,7 @@ void setup() {
 #endif
   if(fsOK)LittleFS.mkdir("/signals");
   secret=randomHex();token=randomHex();
-  ssid="RFStudio-Setup-"+String((uint32_t)ESP.getEfuseMac(),HEX).substring(0,6);
+  ssid="CC1101-Setup-"+String((uint32_t)ESP.getEfuseMac(),HEX).substring(0,6);
   prefsOK=prefs.begin("rfstudio",false);
   if(prefsOK){
     String credentials=prefs.getString("wifi","");
