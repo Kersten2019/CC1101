@@ -10,7 +10,7 @@
 #include <esp_system.h>
 #include "board_pins.h"
 
-constexpr char VERSION[] = "0.1.0-alpha.1";
+constexpr char VERSION[] = "0.1.0-alpha.2";
 TFT_eSPI tft;
 RotaryEncoder encoder(ENC_A, ENC_B, RotaryEncoder::LatchMode::TWO03);
 SPIClass radioSPI(HSPI);
@@ -18,7 +18,11 @@ CC1101 radio = new Module(RF_CS, RF_GDO0, RADIOLIB_NC, RF_GDO2, radioSPI);
 WebServer web(80);
 String secret, token, ssid;
 bool fsOK=false, wifiOK=false, uploadOK=false, otaOK=false;
-int radioStatus=-1, page=0;
+int radioStatus=-1, page=-1, selected=0, firstVisible=0;
+constexpr int MENU_COUNT=8, VISIBLE_ROWS=6;
+const char* menuItems[MENU_COUNT]={"Fernbedienungen","Scanner","Sniffer","Spektrum","Dateien","WLAN / OTA","Einstellungen","Systemstatus"};
+bool rawKey=HIGH, stableKey=HIGH;
+unsigned long keyChanged=0;
 long lastPosition=0;
 File incoming;
 String incomingPath;
@@ -52,27 +56,52 @@ void render() {
   digitalWrite(SD_CS,HIGH);
   tft.fillScreen(TFT_BLACK);
   tft.setTextColor(TFT_GREEN,TFT_BLACK);
-  tft.drawString("RF STUDIO",8,10,2);
-  tft.drawString(VERSION,8,32,2);
-  tft.drawFastHLine(8,54,154,TFT_DARKGREY);
+  tft.drawString("RF STUDIO",8,8,2);
+  tft.drawString(VERSION,8,28,2);
+  tft.drawFastHLine(8,50,154,TFT_DARKGREY);
   tft.setTextColor(TFT_WHITE,TFT_BLACK);
-  if(page==0) {
-    tft.drawString("433.920 MHz",8,68,2);
-    tft.drawString(radioStatus==0?"CC1101: OK":"CC1101: FEHLER",8,92,2);
-    tft.drawString("LittleFS: "+String(fsOK?"OK":"FEHLER"),8,116,2);
-    tft.drawString("WLAN: "+String(wifiOK?"AP":"FEHLER"),8,140,2);
-    tft.drawString("Drehen: WLAN",8,260,2);
+  if(page==-1) {
+    for(int row=0;row<VISIBLE_ROWS;row++) {
+      int index=firstVisible+row;
+      if(index>=MENU_COUNT) break;
+      int y=58+row*34;
+      bool active=index==selected;
+      tft.fillRoundRect(4,y,158,30,4,active?TFT_DARKGREEN:0x18E3);
+      tft.setTextColor(active?TFT_WHITE:TFT_LIGHTGREY,active?TFT_DARKGREEN:0x18E3);
+      tft.drawString(menuItems[index],10,y+7,2);
+    }
+    tft.setTextColor(TFT_LIGHTGREY,TFT_BLACK);
+    tft.drawString(String(selected+1)+"/"+String(MENU_COUNT)+"  Druck: OK",8,266,2);
+    tft.drawString("Drehen: Auswahl",8,284,2);
   } else {
-    tft.drawString("WLAN / Web-OTA",8,68,2);
-    tft.drawString(ssid,8,94,2);
-    tft.drawString("Passwort:",8,118,2);
-    tft.drawString(secret,8,140,2);
-    tft.drawString(WiFi.softAPIP().toString(),8,166,2);
-    tft.drawString("Web-Login: admin",8,190,2);
-    tft.drawString("Drehen: Status",8,260,2);
+    tft.drawString(menuItems[page],8,60,2);
+    if(page==5) {
+      tft.drawString(ssid,8,90,2);
+      tft.drawString("Passwort:",8,114,2);
+      tft.drawString(secret,8,136,2);
+      tft.drawString(WiFi.softAPIP().toString(),8,162,2);
+      tft.drawString("Web-Login: admin",8,186,2);
+    } else if(page==7) {
+      tft.drawString("433.920 MHz",8,90,2);
+      tft.drawString(radioStatus==0?"CC1101: OK":"CC1101: FEHLER",8,114,2);
+      tft.drawString("LittleFS: "+String(fsOK?"OK":"FEHLER"),8,138,2);
+      tft.drawString("WLAN: "+String(wifiOK?"AP":"FEHLER"),8,162,2);
+    } else if(page==4) {
+      tft.drawString(fsOK?"LittleFS: OK":"LittleFS: FEHLER",8,90,2);
+      if(fsOK) {
+        tft.drawString("Belegt: "+String(LittleFS.usedBytes()/1024)+" KiB",8,114,2);
+        tft.drawString("Gesamt: "+String(LittleFS.totalBytes()/1024)+" KiB",8,138,2);
+      }
+      tft.drawString("Verwaltung im WebIF",8,174,2);
+    } else {
+      tft.drawString("In Entwicklung",8,100,2);
+      tft.drawString("Noch nicht aktiv",8,126,2);
+    }
+    tft.setTextColor(TFT_GREEN,TFT_BLACK);
+    tft.drawString("Druck: Zurueck",8,284,2);
   }
   tft.setTextColor(TFT_GREEN,TFT_BLACK);
-  tft.drawString("RF STANDBY",8,294,2);
+  tft.drawString("RF STANDBY",8,302,2);
 }
 
 void setupWeb() {
@@ -175,7 +204,25 @@ void setup() {
 void loop() {
   encoder.tick();
   long p=encoder.getPosition();
-  if(p!=lastPosition){lastPosition=p;page=1-page;render();}
+  if(p!=lastPosition) {
+    long delta=p-lastPosition;
+    lastPosition=p;
+    if(page==-1) {
+      selected=constrain(selected+(int)delta,0,MENU_COUNT-1);
+      if(selected<firstVisible)firstVisible=selected;
+      if(selected>=firstVisible+VISIBLE_ROWS)firstVisible=selected-VISIBLE_ROWS+1;
+      render();
+    }
+  }
+  bool key=digitalRead(ENC_KEY);
+  if(key!=rawKey){rawKey=key;keyChanged=millis();}
+  if(rawKey!=stableKey && millis()-keyChanged>=35) {
+    stableKey=rawKey;
+    if(stableKey==LOW) {
+      page=page==-1?selected:-1;
+      render();
+    }
+  }
   if(wifiOK)web.handleClient();
   if(rebootAt && (int32_t)(millis()-rebootAt)>=0)ESP.restart();
   delay(1);
