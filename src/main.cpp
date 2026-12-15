@@ -13,7 +13,7 @@
 #include <esp_system.h>
 #include "board_pins.h"
 
-constexpr char VERSION[] = "0.1.0-alpha.4";
+constexpr char VERSION[] = "0.1.0-alpha.5";
 TFT_eSPI tft;
 RotaryEncoder encoder(ENC_A, ENC_B, RotaryEncoder::LatchMode::TWO03);
 SPIClass radioSPI(HSPI);
@@ -88,8 +88,12 @@ void render() {
     if(page==5) {
       tft.drawString(setupMode?"Setup: offener AP":"WLAN Client",8,84,2);
       tft.drawString(setupMode?ssid:savedSSID,8,106,2);
-      tft.drawString(setupMode?"Setup-Code:":"Web-Passwort:",8,130,2);
-      tft.drawString(secret,8,152,2);
+      if(!setupMode){
+        tft.drawString("Web-Passwort:",8,130,2);
+        tft.drawString(secret,8,152,2);
+      } else {
+        tft.drawString("Ohne WLAN-Passwort",8,130,2);
+      }
       tft.drawString((setupMode?WiFi.softAPIP():WiFi.localIP()).toString(),8,178,2);
       tft.drawString(setupMode?"Browser: Setup":"Web-Login: admin",8,202,2);
     } else if(page==7) {
@@ -148,13 +152,13 @@ void setupPortal(){
     if(name.length())h+="<option value='"+htmlEscape(name)+"'>"+htmlEscape(name)+" ("+String(WiFi.RSSI(i))+" dBm)</option>";
   }
   WiFi.scanDelete();
-  h+="</select><label>SSID (auch manuell)</label><input id='ssid' name='ssid' maxlength='32' required><label>WLAN-Passwort</label><input name='password' type='password' maxlength='64'><label>Setup-Code vom Display (WLAN / OTA)</label><input name='code' required autocomplete='off'><button>Speichern und verbinden</button></form><a style='color:white' href='/'>Erneut suchen</a>";
+  h+="</select><label>SSID (auch manuell)</label><input id='ssid' name='ssid' maxlength='32' required><label>WLAN-Passwort</label><input name='password' type='password' maxlength='64'><button>Speichern und verbinden</button></form><a style='color:white' href='/'>Erneut suchen</a>";
   web.sendHeader("Cache-Control","no-store");
   web.send(200,"text/html",h);
 }
 void setupWeb() {
   web.on("/wifi/save",HTTP_POST,[]{
-    if(!setupMode||!prefsOK||web.arg("code")!=secret){web.send(403,"text/plain","Setup-Code falsch oder NVS nicht verfuegbar");return;}
+    if(!setupMode||!prefsOK||web.client().localIP()!=WiFi.softAPIP()){web.send(403,"text/plain","Setup nur ueber Setup-AP und mit NVS verfuegbar");return;}
     String name=web.arg("ssid"), password=web.arg("password");
     if(!name.length()||name.length()>32||password.length()>64){web.send(400);return;}
     if(!connectStation(name,password)){
