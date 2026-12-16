@@ -94,6 +94,13 @@ void render(const char* version,int page,int selected,int firstVisible,bool fsOK
       drawUI(tft,radioStatus==0?"CC1101: OK":"CC1101: FEHLER",8,114,TFT_LIGHTGREY,TFT_BLACK);
       drawUI(tft,"LittleFS: "+String(fsOK?"OK":"FEHLER"),8,138,TFT_LIGHTGREY,TFT_BLACK);
       drawUI(tft,"WLAN: "+String(WebAdmin::isSetup()?"Setup":(WebAdmin::connected()?"Client":"Offline")),8,162,TFT_LIGHTGREY,TFT_BLACK);
+      const char* actions[2]={"Zurück","ESP neu starten"};
+      for(int i=0;i<2;i++){
+        int y=202+i*30;
+        uint16_t bg=settingsRow==i?TFT_DARKGREEN:0x18E3;
+        tft.fillRoundRect(4,y,158,26,4,bg);
+        drawUI(tft,actions[i],8,y+5,TFT_WHITE,bg);
+      }
     } else if(page==4) {
       drawUI(tft,fsOK?"LittleFS: OK":"LittleFS: FEHLER",8,90,TFT_LIGHTGREY,TFT_BLACK);
       if(fsOK) {
@@ -106,7 +113,7 @@ void render(const char* version,int page,int selected,int firstVisible,bool fsOK
       drawUI(tft,"Noch nicht aktiv",8,126,TFT_LIGHTGREY,TFT_BLACK);
     }
     tft.setTextColor(TFT_GREEN,TFT_BLACK);
-    drawUI(tft,page==6?(editing?"Druck: Speichern":"Druck: OK"):((page==1||page==3)?"Druck: OK":"Druck: Zurück"),8,284,TFT_GREEN,TFT_BLACK);
+    drawUI(tft,page==6?(editing?"Druck: Speichern":"Druck: OK"):((page==1||page==3||page==7)?"Druck: OK":"Druck: Zurück"),8,284,TFT_GREEN,TFT_BLACK);
   }
   tft.setTextColor(TFT_GREEN,TFT_BLACK);
   drawUI(tft,Scanner::state().running?"RF RX SCAN":"RF STANDBY",8,302,TFT_GREEN,TFT_BLACK);
