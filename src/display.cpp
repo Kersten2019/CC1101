@@ -20,23 +20,27 @@ template<class T> void drawGerman(T& target,const String& text,int x,int y,uint1
     uint8_t c=uint8_t(*p++);
     if(c==0xC3 && *p){
       uint8_t d=uint8_t(*p++);
-      const char* base=nullptr;
+      // Complete glyphs, 8 pixels wide, 16 pixels high.
+      // The two dots occupy columns 1-2 and 5-6, with a clear gap.
+      static const uint8_t glyphs[][16]={
+        {0,0,0x66,0x66,0,0,0x3C,0x42,0x02,0x3E,0x42,0x42,0x3E,0,0,0}, // ä
+        {0,0,0x66,0x66,0,0,0x3C,0x42,0x42,0x42,0x42,0x42,0x3C,0,0,0}, // ö
+        {0,0,0x66,0x66,0,0,0x42,0x42,0x42,0x42,0x42,0x42,0x3E,0,0,0}, // ü
+        {0x66,0x66,0,0x18,0x24,0x42,0x42,0x42,0x7E,0x42,0x42,0x42,0x42,0,0,0}, // Ä
+        {0x66,0x66,0,0x3C,0x42,0x42,0x42,0x42,0x42,0x42,0x42,0x42,0x3C,0,0,0}, // Ö
+        {0x66,0x66,0,0x42,0x42,0x42,0x42,0x42,0x42,0x42,0x42,0x42,0x3C,0,0,0}, // Ü
+        {0,0,0,0x38,0x44,0x44,0x48,0x50,0x48,0x44,0x44,0x44,0x58,0x40,0x40,0} // ß
+      };
+      int idx=-1;
       switch(d){
-        case 0xA4:base="a";break;case 0xB6:base="o";break;case 0xBC:base="u";break;
-        case 0x84:base="A";break;case 0x96:base="O";break;case 0x9C:base="U";break;
+        case 0xA4:idx=0;break;case 0xB6:idx=1;break;case 0xBC:idx=2;break;
+        case 0x84:idx=3;break;case 0x96:idx=4;break;case 0x9C:idx=5;break;
+        case 0x9F:idx=6;break;
       }
-      if(base){
-        int w=target.textWidth(base,2);
-        target.drawString(base,x,y,2);
-        target.fillRect(x+w/3-1,y,2,2,fg);
-        target.fillRect(x+2*w/3-1,y,2,2,fg);
-        x+=w;continue;
-      }
-      if(d==0x9F){
-        // 8x12 sharp-s bitmap; only the foreground is drawn after clearing.
-        const uint8_t rows[]={0x38,0x44,0x44,0x48,0x50,0x48,0x44,0x44,0x44,0x58,0x40,0x40};
+      if(idx>=0){
         target.fillRect(x,y,9,16,bg);
-        for(int j=0;j<12;j++)for(int k=0;k<8;k++)if(rows[j]&(0x80>>k))target.drawPixel(x+k,y+2+j,fg);
+        for(int j=0;j<16;j++)for(int k=0;k<8;k++)
+          if(glyphs[idx][j]&(0x80>>k))target.drawPixel(x+k,y+j,fg);
         x+=9;continue;
       }
       c='?';
