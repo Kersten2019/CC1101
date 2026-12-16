@@ -1,5 +1,6 @@
 #include "display.h"
 #include "scanner.h"
+#include "rf_settings.h"
 #include "encoder_led.h"
 #include "board_pins.h"
 #include "web_admin.h"
@@ -24,7 +25,7 @@ void drawUI(TFT_eSPI& target,const String& text,int x,int y,uint16_t fg,uint16_t
   uiFont.drawUTF8(x,y+12,text.c_str());
 }
 
-const char* menuItems[MENU_COUNT]={"Fernbedienungen","Scanner","Sniffer","Spektrum","Dateien","WLAN / OTA","Einstellungen","Systemstatus"};
+const char* menuItems[MENU_COUNT]={"Fernbedienungen","Scanner","Sniffer","Spektrum","Dateien","WLAN / OTA","Einstellungen","Systemstatus","RF Einstellungen"};
 
 }
 void begin(){
@@ -89,6 +90,15 @@ void render(const char* version,int page,int selected,int firstVisible,bool fsOK
       tft.fillRect(10,222,150*EncoderLED::brightness()/100,8,TFT_GREEN);
       tft.setTextColor(TFT_LIGHTGREY,TFT_BLACK);
       drawUI(tft,editing?"Drehen: Ändern":"Drehen: Auswahl",8,250,TFT_LIGHTGREY,TFT_BLACK);
+    } else if(page==8) {
+      int first=constrain(settingsRow-4,0,RFSettings::Rows-5);
+      for(int i=0;i<5;i++){
+        int n=first+i,y=80+i*39;
+        uint16_t bg=settingsRow==n?(editing?TFT_BLUE:TFT_DARKGREEN):0x18E3;
+        tft.fillRoundRect(4,y,158,37,4,bg);
+        drawUI(tft,RFSettings::label(n),8,y+1,TFT_LIGHTGREY,bg);
+        drawUI(tft,RFSettings::value(n),8,y+18,TFT_WHITE,bg);
+      }
     } else if(page==7) {
       drawUI(tft,"433.920 MHz",8,90,TFT_LIGHTGREY,TFT_BLACK);
       drawUI(tft,radioStatus==0?"CC1101: OK":"CC1101: FEHLER",8,114,TFT_LIGHTGREY,TFT_BLACK);
@@ -113,7 +123,7 @@ void render(const char* version,int page,int selected,int firstVisible,bool fsOK
       drawUI(tft,"Noch nicht aktiv",8,126,TFT_LIGHTGREY,TFT_BLACK);
     }
     tft.setTextColor(TFT_GREEN,TFT_BLACK);
-    drawUI(tft,page==6?(editing?"Druck: Speichern":"Druck: OK"):((page==1||page==3||page==7)?"Druck: OK":"Druck: Zurück"),8,284,TFT_GREEN,TFT_BLACK);
+    drawUI(tft,(page==6||page==8)?(editing?"Druck: Speichern":"Druck: OK"):((page==1||page==3||page==7)?"Druck: OK":"Druck: Zurück"),8,284,TFT_GREEN,TFT_BLACK);
   }
   tft.setTextColor(TFT_GREEN,TFT_BLACK);
   drawUI(tft,Scanner::state().running?"RF RX SCAN":"RF STANDBY",8,302,TFT_GREEN,TFT_BLACK);
