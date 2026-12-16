@@ -7,16 +7,19 @@
 #include "logger.h"
 #include "display.h"
 #include "radio.h"
+#include "encoder_led.h"
 
-constexpr char VERSION[] = "0.1.0-alpha.12";
+constexpr char VERSION[] = "0.1.0-alpha.13";
 RotaryEncoder encoder(ENC_A, ENC_B, RotaryEncoder::LatchMode::TWO03);
 bool fsOK=false;
 int radioStatus=-1, page=-1, selected=0, firstVisible=0;
+int settingsRow=0;
+bool settingsEditing=false;
 bool rawKey=HIGH, stableKey=HIGH;
 unsigned long keyChanged=0;
 long lastPosition=0;
 void render(){
-  Display::render(VERSION,page,selected,firstVisible,fsOK,radioStatus);
+  Display::render(VERSION,page,selected,firstVisible,fsOK,radioStatus,settingsRow,settingsEditing);
 }
 
 void setup() {
@@ -27,6 +30,7 @@ void setup() {
   Logger::write("INFO",String("Firmware ")+VERSION+" gestartet");
   pinMode(ENC_KEY,INPUT_PULLUP);pinMode(USER_KEY,INPUT_PULLUP);
   Display::begin();
+  EncoderLED::begin();
   radioStatus=Radio::begin();
   // Never format automatically; preserve existing recordings on mount failure.
   fsOK=LittleFS.begin(false,"/littlefs",10,"littlefs");
@@ -47,6 +51,12 @@ void loop() {
       if(selected<firstVisible)firstVisible=selected;
       if(selected>=firstVisible+Display::VisibleRows)firstVisible=selected-Display::VisibleRows+1;
       render();
+    }else if(page==6){
+      if(settingsEditing){
+        if(settingsRow==0)EncoderLED::changeMode((int)delta);
+        else if(settingsRow==1)EncoderLED::changeBrightness((int)delta);
+      }else settingsRow=constrain(settingsRow+(int)delta,0,2);
+      render();
     }
   }
   bool key=digitalRead(ENC_KEY);
@@ -54,10 +64,18 @@ void loop() {
   if(rawKey!=stableKey && millis()-keyChanged>=35) {
     stableKey=rawKey;
     if(stableKey==LOW) {
-      page=page==-1?selected:-1;
+      if(page==6){
+        if(settingsEditing){settingsEditing=false;EncoderLED::save();}
+        else if(settingsRow==2){EncoderLED::save();page=-1;}
+        else settingsEditing=true;
+      }else{
+        page=page==-1?selected:-1;
+        if(page==6){settingsRow=0;settingsEditing=false;}
+      }
       render();
     }
   }
+  EncoderLED::tick();
   WebAdmin::tick();
   static bool previousSetup=WebAdmin::isSetup(), previousConnected=WebAdmin::connected();
   if(previousSetup!=WebAdmin::isSetup() || previousConnected!=WebAdmin::connected()){
