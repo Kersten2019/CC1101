@@ -11,6 +11,7 @@ void write(const char* level,const String& message){
   next=(next+1)%CAPACITY;
   if(count<CAPACITY)++count;
 }
+void clear(){next=0;count=0;memset(lines,0,sizeof(lines));}
 String snapshot(){
   String out;
   if(!out.reserve(count*WIDTH+1))return "Not enough memory";
