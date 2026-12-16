@@ -1,6 +1,6 @@
-# T-Embedded CC1101 – 0.1.0-alpha.13
+# T-Embedded CC1101 – 0.2.0-alpha.1
 
-LilyGO T-Embed CC1101, PlatformIO / Arduino. Portrait 170x320, 433.92 MHz radio initialization (standby only), no SD.
+LilyGO T-Embed CC1101, PlatformIO / Arduino. Portrait 170x320, 433.92 MHz radio initialization and receive-only RSSI scanner, no SD.
 
 ## First boot
 Back up existing firmware and data: initial USB provisioning changes the partition table. Only one PlatformIO environment is used. LittleFS never formats automatically. If mounting fails, open the Web UI, choose LittleFS / Dateimanager and click LittleFS initialisieren. This explicit action may erase existing LittleFS contents, but leaves NVS and firmware intact. The button is only available when mounting failed. The dashboard has separate OTA, file manager and system pages.
@@ -15,7 +15,7 @@ pio device monitor -b 115200
 On first boot join the open CC1101-Setup-* access point. Open http://192.168.4.1 if captive portal does not open. Click the WLAN scan button to discover networks, then select a 2.4 GHz network or enter SSID manually, enter its password. No setup code is required. Any client connected to the open setup AP can configure Wi-Fi; use only in a trusted environment. Credentials are tested before saving to NVS namespace rfstudio. LittleFS /config/wifi.conf stores non-secret metadata only. After reboot connect to the home network and use displayed IP or http://cc1101.local (mDNS support required). The Web UI requires no login. Any client with network access can manage files and upload firmware; keep the device on a trusted isolated LAN and never expose it to the Internet. Wi-Fi credentials remain in NVS. A per-boot form token remains for write requests. Hold USER button during boot to force setup, or setup starts after connection failure. Setup disables file management and OTA. Open AP and HTTP are not encrypted; use only in a trusted environment. WPA-Enterprise unsupported.
 
 ## OTA
-Build regular environment with `pio run -e T_Embed_CC1101`; upload `.pio/build/T_Embed_CC1101/firmware.bin` in web UI. Verify data survives. Regular environment does not format on mount failure. Rollback and signed images not implemented. Alpha.13 build and hardware tests pending. Rotation 2, eight-item scrollable menu; Files, WLAN / OTA and System status have active detail screens. Battery, RF capture, scanner and transmission pending. SD CS held high; electrical shorts need repair.
+Build regular environment with `pio run -e T_Embed_CC1101`; upload `.pio/build/T_Embed_CC1101/firmware.bin` in web UI. Verify data survives. Regular environment does not format on mount failure. Rollback and signed images not implemented. Alpha.1 build and hardware tests pending. Rotation 2, eight-item scrollable menu; Files, WLAN / OTA and System status have active detail screens. Battery, RF capture and transmission pending. SD CS held high; electrical shorts need repair.
 
 Hardware reference: https://github.com/Xinyuan-LilyGO/T-Embed-CC1101 (examples/utilities.h and original board manifest).
 
@@ -26,7 +26,10 @@ PlatformIO pre-build script generates Git branch, commit, dirty state and local 
 Web UI Live-Konsole polls a bounded 100-line RAM ring buffer every two seconds, with pause and text download. Logs are also printed to USB serial, cleared on reboot, and never written to flash. Only application logger events are captured; framework logs are not intercepted. The embedded SVG favicon is independent of LittleFS.
 
 ## Hardware modules
-Display owns TFT initialization and menu rendering; Radio owns the CC1101 and its SPI instance, RF switch setup and initial standby. main.cpp retains power and shared chip-select initialization, encoder handling and application orchestration. No new RF modes are enabled by this refactor.
+Display owns TFT initialization and menu rendering; Radio owns the CC1101 and its SPI instance, RF switch setup and initial standby. main.cpp retains power and shared chip-select initialization, encoder handling and application orchestration. Scanner uses direct receive mode for live RSSI.
 
 ## Encoder RGB
 Eight WS2812 LEDs on GPIO14. Settings provides ten static colors, off and rotating rainbow, brightness 0–100% in 5% steps. Click to edit, turn for live preview, click to save to NVS. Default rainbow at 25%. Animation uses millis without delay; synchronous web operations may interrupt it.
+
+## Frequency scanner
+Receive-only sweep 433.050–434.790 MHz, nominal 25 kHz spacing with a final shorter step to the upper endpoint (71 bins). 58 kHz requested RX bandwidth; 8 ms settling and three RSSI readings at 3 ms intervals per bin. Peak is the strongest sampled RSSI, not a decoded carrier frequency. Start/stop, reset peak, back; leaving returns radio to standby and restores default tuning. Scanner buffer is reusable for future spectrum view. No file export yet. Hardware/build verification pending.
