@@ -1,12 +1,13 @@
 #include "scanner.h"
 #include "radio.h"
 #include "logger.h"
+#include "rf_settings.h"
 #include <Arduino.h>
 #include <Preferences.h>
 namespace Scanner {
 namespace {
 State s;
-constexpr Profile profiles[]={
+Profile profiles[]={
   {"Breit",433050000,434790000,71},
   {"Schmal",433720000,434120000,17},
   {"Fokus",433820000,434020000,9},
@@ -48,7 +49,7 @@ bool tune(){
   return true;
 }
 }
-const Profile& profile(){return profiles[profileIndex];}
+const Profile& profile(){profiles[3].startHz=profiles[3].endHz=RFSettings::fixedHz();return profiles[profileIndex];}
 uint32_t frequency(unsigned i){
   uint32_t f=profile().startHz+i*StepHz;
   return f>profile().endHz?profile().endHz:f;
