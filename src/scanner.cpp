@@ -4,9 +4,38 @@
 #include "rf_settings.h"
 #include <Arduino.h>
 #include <Preferences.h>
+#include <esp_heap_caps.h>
 namespace Scanner {
 namespace {
 State s;
+constexpr unsigned Capacity=(2UL*1024*1024)/sizeof(Measurement);
+Measurement* capture=nullptr;
+unsigned captureNext=0,captureCount=0,captureLost=0;
+bool activeEvent=false;
+uint32_t eventStart=0,eventLast=0,eventHz=0;
+float eventPeak=-200;
+void finishEvent(bool stopped=false){
+  if(!activeEvent)return;
+  Logger::write("INFO",String("Signal #")+s.events+": "+String(eventHz/1000000.0,3)+" MHz, peak="+String(eventPeak,1)+" dBm, beobachtet="+String(eventLast-eventStart)+" ms"+(stopped?" (Stop)":""));
+  activeEvent=false;
+}
+void observe(float r,uint32_t hz){
+  const uint32_t now=millis();
+  if(capture){
+    capture[captureNext]={micros(),hz,r};
+    captureNext=(captureNext+1)%Capacity;
+    if(captureCount<Capacity)++captureCount;else ++captureLost;
+  }
+  // Event durations are meaningful only without retuning.
+  if(profile().count!=1)return;
+  if(activeEvent&&now-eventLast>=50)finishEvent();
+  if(!activeEvent&&r>=RFSettings::threshold()){
+    activeEvent=true;++s.events;eventStart=eventLast=now;eventPeak=r;eventHz=hz;
+  }else if(activeEvent&&r>=RFSettings::threshold()-5){
+    eventLast=now;if(r>eventPeak)eventPeak=r;
+  }
+}
+
 Profile profiles[]={
   {"Breit",433050000,434790000,71},
   {"Schmal",433720000,434120000,17},
@@ -36,6 +65,7 @@ bool validPeaks[Count]={};
 constexpr uint32_t SettleMs=8, SampleMs=3;
 
 void fail(int error){
+  finishEvent(true);
   s.running=false;
   s.error=error;
   Radio::stopScan();
@@ -55,6 +85,8 @@ uint32_t frequency(unsigned i){
   return f>profile().endHz?profile().endHz:f;
 }
 void begin(){
+  capture=(Measurement*)heap_caps_malloc(Capacity*sizeof(Measurement),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+  Logger::write(capture?"INFO":"WARN",capture?"RF Messpuffer: 2 MiB PSRAM":"RF Messpuffer nicht verfügbar");
   prefsOK=prefs.begin("rfscan",false);
   if(prefsOK)profileIndex=prefs.getUChar("profile",0)%4;
   s.frequency=profile().startHz;
@@ -74,6 +106,7 @@ const State& state(){return s;}
 void resetPeak(){s.peakValid=false;s.peakFrequency=0;s.peak=0;for(unsigned i=0;i<Count;i++)validPeaks[i]=false;resetLogWindow();if(s.running)Logger::write("INFO","Scanner Peak Reset");}
 void start(){
   if(s.running)return;
+  captureNext=captureCount=captureLost=0;activeEvent=false;
   s=State{};s.frequency=profile().startHz;index=0;resetPeak();
   for(unsigned i=0;i<Count;i++)validBins[i]=false;
   int rc=Radio::prepareScan();
@@ -83,6 +116,7 @@ void start(){
 }
 void stop(){
   if(!s.running)return;
+  finishEvent(true);
   logWindow("Stop");
   s.running=false;
   s.error=Radio::stopScan();
@@ -91,6 +125,7 @@ void stop(){
 void tick(){
   if(!s.running || (int32_t)(millis()-due)<0)return;
   float r=Radio::scanRSSI();
+  observe(r,frequency(index));
   if(r>localPeak)localPeak=r;
   if(++readings<3){due=millis()+SampleMs;return;}
   s.frequency=frequency(index);s.rssi=localPeak;s.valid=true;
@@ -105,6 +140,12 @@ void tick(){
   if(millis()-lastLog>=LogIntervalMs)logWindow("Scan");
   if(profile().count==1){readings=0;localPeak=-200;due=millis()+SampleMs;}
   else tune();
+}
+unsigned measurementCount(){return captureCount;}
+unsigned overwritten(){return captureLost;}
+bool measurement(unsigned i,Measurement& out){
+  if(!capture||i>=captureCount)return false;
+  out=capture[(captureNext+Capacity-captureCount+i)%Capacity];return true;
 }
 bool sample(unsigned i,float& value){
   if(i>=profile().count||!validBins[i])return false;
