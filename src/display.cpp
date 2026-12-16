@@ -59,11 +59,11 @@ void render(const char* version,int page,int selected,int firstVisible,bool fsOK
     drawUI(tft,menuItems[page],8,60,TFT_LIGHTGREY,TFT_BLACK);
     if(page==1) {
       updateScanner();
-      const char* labels[3]={Scanner::state().running?"Scan stoppen":"Scan starten","Peak zurücksetzen","Zurück"};
-      for(int i=0;i<3;i++){
-        int y=192+i*29;
+      String labels[4]={Scanner::state().running?"Scan stoppen":"Scan starten","Peak zurücksetzen",String("Profil: ")+Scanner::profile().name,"Zurück"};
+      for(int i=0;i<4;i++){
+        int y=188+i*23;
         uint16_t bg=scannerRow==i?TFT_DARKGREEN:0x18E3;
-        tft.fillRoundRect(4,y,158,26,4,bg);
+        tft.fillRoundRect(4,y,158,22,4,bg);
         tft.setTextColor(TFT_WHITE,bg);
         drawUI(tft,labels[i],8,y+5,TFT_WHITE,bg);
       }
@@ -116,7 +116,7 @@ void updateScanner(){
   digitalWrite(RF_CS,HIGH);digitalWrite(SD_CS,HIGH);
   tft.fillRect(4,80,162,108,TFT_BLACK);
   tft.setTextColor(TFT_LIGHTGREY,TFT_BLACK);
-  drawUI(tft,"433.050 - 434.790 MHz",8,80,TFT_LIGHTGREY,TFT_BLACK);
+  drawUI(tft,String(Scanner::profile().startHz/1000000.0,3)+(Scanner::profile().count==1?" MHz":" - "+String(Scanner::profile().endHz/1000000.0,3)+" MHz"),8,80,TFT_LIGHTGREY,TFT_BLACK);
   tft.setTextColor(s.error?TFT_RED:TFT_GREEN,TFT_BLACK);
   drawUI(tft,s.error?String("RF Fehler: ")+s.error:(s.running?"SCAN AKTIV":"Scan gestoppt"),8,98,s.error?TFT_RED:TFT_GREEN,TFT_BLACK);
   tft.setTextColor(TFT_WHITE,TFT_BLACK);
@@ -133,7 +133,7 @@ void updateSpectrum(int row){
   digitalWrite(RF_CS,HIGH);digitalWrite(SD_CS,HIGH);
   if(!spectrum.created()){
     spectrum.setColorDepth(16);
-    if(!spectrum.createSprite(170,220)){
+    if(!spectrum.createSprite(170,216)){
       tft.setTextColor(TFT_RED,TFT_BLACK);
       drawUI(tft,"Speicherfehler",8,100,TFT_RED,TFT_BLACK);
       drawUI(tft,"Druck: Auswahl",8,250,TFT_RED,TFT_BLACK);
@@ -143,7 +143,8 @@ void updateSpectrum(int row){
   spectrum.fillSprite(TFT_BLACK);
   spectrum.setTextColor(TFT_LIGHTGREY,TFT_BLACK);
   drawUI(spectrum,s.error?String("RF Fehler: ")+s.error:(s.running?"RX aktiv":"Scan gestoppt"),4,0,TFT_LIGHTGREY,TFT_BLACK);
-  constexpr int x0=29,x1=164,y0=20,y1=116;
+  const auto& p=Scanner::profile();
+  constexpr int x0=29,x1=164,y0=20,y1=98;
   for(int db=-120;db<=-20;db+=20){
     int y=y1-(db+120)*(y1-y0)/100;
     spectrum.drawFastHLine(x0,y,x1-x0+1,TFT_DARKGREY);
@@ -152,29 +153,32 @@ void updateSpectrum(int row){
   for(int i=0;i<=4;i++)spectrum.drawFastVLine(x0+(x1-x0)*i/4,y0,y1-y0+1,TFT_DARKGREY);
   auto plot=[&](bool peak,uint16_t color){
     bool prev=false;int px=0,py=0;
-    for(unsigned i=0;i<Scanner::Count;i++){
+    for(unsigned i=0;i<p.count;i++){
       float r;
       bool ok=peak?Scanner::peakSample(i,r):Scanner::sample(i,r);
       if(!ok){prev=false;continue;}
-      uint32_t f=Scanner::StartHz+i*Scanner::StepHz;
-      if(f>Scanner::EndHz)f=Scanner::EndHz;
-      int x=x0+(uint64_t)(f-Scanner::StartHz)*(x1-x0)/(Scanner::EndHz-Scanner::StartHz);
+      uint32_t f=Scanner::frequency(i);
+      int x=p.count==1?(x0+x1)/2:x0+(uint64_t)(f-p.startHz)*(x1-x0)/(p.endHz-p.startHz);
       int y=y1-(int)((constrain(r,-120.0f,-20.0f)+120.0f)*(y1-y0)/100.0f);
-      if(prev)spectrum.drawLine(px,py,x,y,color);else spectrum.drawPixel(x,y,color);
+      if(p.count==1){if(peak)spectrum.drawFastHLine(x-12,y,25,color);else spectrum.fillRect(x-4,y,9,y1-y+1,color);}
+      else if(prev)spectrum.drawLine(px,py,x,y,color);else spectrum.drawPixel(x,y,color);
       prev=true;px=x;py=y;
     }
   };
   plot(true,TFT_YELLOW);plot(false,TFT_GREEN);
-  spectrum.drawString("433.05",18,120,1);
-  spectrum.drawString("433.92",78,120,1);
-  spectrum.drawString("434.79",130,120,1);
-  spectrum.setTextColor(TFT_GREEN,TFT_BLACK);spectrum.drawString("Live",4,132,1);
-  spectrum.setTextColor(TFT_YELLOW,TFT_BLACK);spectrum.drawString("Max-Hold",49,132,1);
+  if(p.count==1)spectrum.drawString(String(p.startHz/1000000.0,3)+" MHz",62,102,1);
+  else{
+    spectrum.drawString(String(p.startHz/1000000.0,3),12,102,1);
+    spectrum.drawString(String((p.startHz+p.endHz)/2000000.0,3),76,102,1);
+    spectrum.drawString(String(p.endHz/1000000.0,3),126,102,1);
+  }
+  spectrum.setTextColor(TFT_GREEN,TFT_BLACK);spectrum.drawString("Live",4,114,1);
+  spectrum.setTextColor(TFT_YELLOW,TFT_BLACK);spectrum.drawString("Max-Hold",49,114,1);
   spectrum.setTextColor(TFT_WHITE,TFT_BLACK);
-  drawUI(spectrum,s.peakValid?String(s.peakFrequency/1000000.0,3)+" MHz "+String(s.peak,0)+"dBm":"Peak: ---",4,145,TFT_WHITE,TFT_BLACK);
-  const char* labels[3]={s.running?"Scan stoppen":"Scan starten","Peak Reset","Zurück"};
-  for(int i=0;i<3;i++){
-    int y=164+i*18;
+  drawUI(spectrum,s.peakValid?String(s.peakFrequency/1000000.0,3)+" MHz "+String(s.peak,0)+"dBm":"Peak: ---",4,126,TFT_WHITE,TFT_BLACK);
+  String labels[4]={s.running?"Scan stoppen":"Scan starten","Peak Reset",String("Profil: ")+p.name,"Zurück"};
+  for(int i=0;i<4;i++){
+    int y=144+i*18;
     uint16_t bg=row==i?TFT_DARKGREEN:0x18E3;
     spectrum.fillRoundRect(4,y,158,17,3,bg);
     spectrum.setTextColor(TFT_WHITE,bg);
