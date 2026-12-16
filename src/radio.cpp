@@ -12,6 +12,7 @@ SPIClass radioSPI(HSPI);
 Module* module = new Module(RF_CS, RF_GDO0, RADIOLIB_NC, RF_GDO2, radioSPI);
 CC1101 device = module;
 int initStatus=-1;
+bool gainHeld=false;
 }
 int begin(){
   pinMode(RF_SW1,OUTPUT);pinMode(RF_SW0,OUTPUT);
@@ -41,11 +42,16 @@ int tuneScan(uint32_t hz){
   int rc=device.setFrequency(hz/1000000.0f);
   if(rc)return rc;
   rc=module->SPIsetRegValue(0x1D,0,3,2);if(rc)return rc;
+  gainHeld=false;
   return device.receiveDirectAsync();
 }
 float scanRSSI(){
   float r=device.getRSSI();
-  if(RFSettings::agcBits())module->SPIsetRegValue(0x1D,RFSettings::agcBits(),3,2);
+  if(!gainHeld&&RFSettings::agcBits()){
+    int rc=module->SPIsetRegValue(0x1D,RFSettings::agcBits(),3,2);
+    gainHeld=true;
+    if(rc)Logger::write("ERROR","AGC halten fehlgeschlagen: "+String(rc));
+  }
   return r;
 }
 int stopScan(){
