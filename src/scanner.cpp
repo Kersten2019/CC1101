@@ -14,15 +14,18 @@ unsigned captureNext=0,captureCount=0,captureLost=0;
 bool activeEvent=false;
 uint32_t eventStart=0,eventLast=0,eventHz=0;
 float eventPeak=-200;
+uint32_t captureStart=0,lastSampleUs=0,maxGapUs=0;bool haveSample=false;
 void finishEvent(bool stopped=false){
   if(!activeEvent)return;
   Logger::write("INFO",String("Signal #")+s.events+": "+String(eventHz/1000000.0,3)+" MHz, peak="+String(eventPeak,1)+" dBm, beobachtet="+String(eventLast-eventStart)+" ms"+(stopped?" (Stop)":""));
   activeEvent=false;
 }
 void observe(float r,uint32_t hz){
-  const uint32_t now=millis();
+  const uint32_t now=millis(), us=micros();
+  if(haveSample&&profile().count==1){uint32_t gap=us-lastSampleUs;if(gap>maxGapUs)maxGapUs=gap;}
+  lastSampleUs=us;haveSample=true;
   if(capture){
-    capture[captureNext]={micros(),hz,r};
+    capture[captureNext]={us-captureStart,hz,r};
     captureNext=(captureNext+1)%Capacity;
     if(captureCount<Capacity)++captureCount;else ++captureLost;
   }
@@ -107,6 +110,7 @@ void resetPeak(){s.peakValid=false;s.peakFrequency=0;s.peak=0;for(unsigned i=0;i
 void start(){
   if(s.running)return;
   captureNext=captureCount=captureLost=0;activeEvent=false;
+  captureStart=micros();lastSampleUs=maxGapUs=0;haveSample=false;
   s=State{};s.frequency=profile().startHz;index=0;resetPeak();
   for(unsigned i=0;i<Count;i++)validBins[i]=false;
   int rc=Radio::prepareScan();
@@ -121,6 +125,7 @@ void stop(){
   s.running=false;
   s.error=Radio::stopScan();
   Logger::write(s.error?"ERROR":"INFO","Scanner gestoppt, RF="+String(s.error));
+  Logger::write("INFO",String("RF Puffer: ")+captureCount+" Werte, ueberschrieben="+captureLost+"; max. RX Messluecke="+String(maxGapUs/1000.0,1)+" ms"+(profile().count==1?"":" (nur Fest erfasst)"));
 }
 void tick(){
   if(!s.running || (int32_t)(millis()-due)<0)return;
