@@ -1,4 +1,4 @@
-# T-Embedded CC1101 – 0.1.0-alpha.10
+# T-Embedded CC1101 – 0.1.0-alpha.11
 
 LilyGO T-Embed CC1101, PlatformIO / Arduino. Portrait 170x320, 433.92 MHz radio initialization (standby only), no SD.
 
@@ -15,9 +15,12 @@ pio device monitor -b 115200
 On first boot join the open CC1101-Setup-* access point. Open http://192.168.4.1 if captive portal does not open. Click the WLAN scan button to discover networks, then select a 2.4 GHz network or enter SSID manually, enter its password. No setup code is required. Any client connected to the open setup AP can configure Wi-Fi; use only in a trusted environment. Credentials are tested before saving to NVS namespace rfstudio. LittleFS /config/wifi.conf stores non-secret metadata only. After reboot connect to the home network and use displayed IP or http://cc1101.local (mDNS support required). The Web UI requires no login. Any client with network access can manage files and upload firmware; keep the device on a trusted isolated LAN and never expose it to the Internet. Wi-Fi credentials remain in NVS. A per-boot form token remains for write requests. Hold USER button during boot to force setup, or setup starts after connection failure. Setup disables file management and OTA. Open AP and HTTP are not encrypted; use only in a trusted environment. WPA-Enterprise unsupported.
 
 ## OTA
-Build regular environment with `pio run -e T_Embed_CC1101`; upload `.pio/build/T_Embed_CC1101/firmware.bin` in web UI. Verify data survives. Regular environment does not format on mount failure. Rollback and signed images not implemented. Alpha.10 build and hardware tests pending. Rotation 2, eight-item scrollable menu; Files, WLAN / OTA and System status have active detail screens. Battery, RF capture, scanner and transmission pending. SD CS held high; electrical shorts need repair.
+Build regular environment with `pio run -e T_Embed_CC1101`; upload `.pio/build/T_Embed_CC1101/firmware.bin` in web UI. Verify data survives. Regular environment does not format on mount failure. Rollback and signed images not implemented. Alpha.11 build and hardware tests pending. Rotation 2, eight-item scrollable menu; Files, WLAN / OTA and System status have active detail screens. Battery, RF capture, scanner and transmission pending. SD CS held high; electrical shorts need repair.
 
 Hardware reference: https://github.com/Xinyuan-LilyGO/T-Embed-CC1101 (examples/utilities.h and original board manifest).
 
 ## Build metadata
 PlatformIO pre-build script generates Git branch, commit, dirty state and local build timestamp (with UTC offset) in the build directory. System page and serial boot log report the actual installed image metadata, reset reason, chip, CPU, flash, PSRAM, running OTA partition and IDF version. Git metadata falls back to unknown without Git. All administration subpages have explicit home buttons.
+
+## Live log
+Web UI Live-Konsole polls a bounded 100-line RAM ring buffer every two seconds, with pause and text download. Logs are also printed to USB serial, cleared on reboot, and never written to flash. Only application logger events are captured; framework logs are not intercepted. The embedded SVG favicon is independent of LittleFS.
