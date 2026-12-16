@@ -7,8 +7,9 @@
 #include <LittleFS.h>
 #include "board_pins.h"
 #include "web_admin.h"
+#include "build_info.h"
 
-constexpr char VERSION[] = "0.1.0-alpha.9";
+constexpr char VERSION[] = "0.1.0-alpha.10";
 TFT_eSPI tft;
 RotaryEncoder encoder(ENC_A, ENC_B, RotaryEncoder::LatchMode::TWO03);
 SPIClass radioSPI(HSPI);
@@ -78,6 +79,7 @@ void setup() {
   for(int p:{LCD_CS,SD_CS,RF_CS}){pinMode(p,OUTPUT);digitalWrite(p,HIGH);}
   pinMode(LCD_BL,OUTPUT);digitalWrite(LCD_BL,HIGH);
   Serial.begin(115200);delay(100);
+  Serial.print(BuildInfo::report(VERSION));
   pinMode(ENC_KEY,INPUT_PULLUP);pinMode(USER_KEY,INPUT_PULLUP);
   tft.init();tft.setRotation(DISPLAY_ROTATION);
   pinMode(RF_SW1,OUTPUT);pinMode(RF_SW0,OUTPUT);
