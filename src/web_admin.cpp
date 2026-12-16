@@ -89,6 +89,14 @@ void setupPortal(bool scan=false){
   web.sendHeader("Cache-Control","no-store");
   web.send(200,"text/html",h);
 }
+String pageHead(const String& title){
+  return String(R"HTML(<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>T-Embedded CC1101</title><style>
+:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#11171d;color:#e5edf3;font:16px system-ui,sans-serif}main{max-width:640px;margin:auto;padding:20px}header{border-bottom:1px solid #33414a;padding-bottom:16px;margin-bottom:20px}header b{font-size:23px;color:#75e0b0}header a{display:block;margin-top:8px}h1{font-size:22px}h2{font-size:18px}p{line-height:1.5}section,.tile{display:block;background:#1c2630;border:1px solid #34434e;border-radius:12px;padding:18px;margin:12px 0}.tile{text-decoration:none;color:#edf5fa;font-size:18px;font-weight:600}.tile small{display:block;color:#aabac7;margin-top:6px;font-size:14px;font-weight:400}small{color:#75e0b0}a{color:#75e0b0}button,input{max-width:100%;padding:12px;margin:8px 0;border-radius:8px}button{background:#198655;color:white;border:0;width:100%;cursor:pointer}form{margin:8px 0}</style></head><body><main><header><b>T-Embedded CC1101</b><a href="/">Hauptmenue</a></header><h1>)HTML")+htmlEscape(title)+"</h1>";
+}
+void sendPage(const String& body){
+  web.sendHeader("Cache-Control","no-store");
+  web.send(200,"text/html",body+"</main></body></html>");
+}
 void setupWeb() {
   web.on("/wifi/scan",HTTP_POST,[]{
     if(!setupMode||web.client().localIP()!=WiFi.softAPIP()){web.send(403);return;}
@@ -123,7 +131,26 @@ void setupWeb() {
   web.on("/",HTTP_GET,[]{
     if(setupMode){if(web.client().localIP()!=WiFi.softAPIP()){web.send(403);return;}setupPortal();return;}
     if(!auth())return;
-    String h="<!doctype html><meta name='viewport' content='width=device-width,initial-scale=1'><title>T-Embedded CC1101</title><style>body{background:#101820;color:#eee;font:16px sans-serif;max-width:680px;margin:24px auto;padding:16px}a{color:#5ee0ae}input,button{margin:8px 0;max-width:100%}</style><h1>T-Embedded CC1101</h1><p>Version: "+String(VERSION)+" | CC1101: "+String(radioStatus)+"</p>";
+    String h=pageHead("Uebersicht");
+    h+="<section><small>SYSTEM ONLINE</small><h2>Firmware "+htmlEscape(VERSION)+"</h2><p>IP: "+WiFi.localIP().toString()+"</p><p>CC1101: "+String(radioStatus==0?"OK":"Fehler")+" | LittleFS: "+String(fsOK?"OK":"Nicht bereit")+"</p></section>";
+    h+="<a class='tile' href='/files'>LittleFS / Dateimanager<small>Speicher, Import und Export</small></a><a class='tile' href='/ota'>OTA Firmwareupdate<small>Neue Firmware installieren</small></a><a class='tile' href='/system'>Systeminformationen<small>WLAN, Funkchip und Speicher</small></a>";
+    sendPage(h);
+  });
+  web.on("/ota",HTTP_GET,[]{
+    if(!auth())return;
+    String h=pageHead("OTA Firmwareupdate");
+    h+="<section><p>Installierte Version: "+htmlEscape(VERSION)+"</p><form method='post' enctype='multipart/form-data' action='/ota?token="+token+"'><input type='file' name='firmware' accept='.bin' required><button>Firmware installieren</button></form></section>";
+    sendPage(h);
+  });
+  web.on("/system",HTTP_GET,[]{
+    if(!auth())return;
+    String h=pageHead("Systeminformationen");
+    h+="<section><p>SSID: "+htmlEscape(savedSSID)+"</p><p>IP: "+WiFi.localIP().toString()+"</p><p>RSSI: "+String(WiFi.RSSI())+" dBm</p><p>CC1101: "+String(radioStatus)+"</p><p>Freier Heap: "+String(ESP.getFreeHeap())+" Bytes</p><p>LittleFS: "+String(fsOK?"OK":"Nicht bereit")+"</p></section>";
+    sendPage(h);
+  });
+  web.on("/files",HTTP_GET,[]{
+    if(!auth())return;
+    String h=pageHead("LittleFS / Dateimanager");
     if(fsOK) {
       h+="<p>LittleFS: "+String(LittleFS.usedBytes())+" / "+String(LittleFS.totalBytes())+" bytes</p><h2>Dateien</h2>";
       File dir=LittleFS.open("/signals");
@@ -134,9 +161,25 @@ void setupWeb() {
         f=dir.openNextFile();
       }
       h+="<form method='post' enctype='multipart/form-data' action='/upload?token="+token+"'><input type='file' name='file' required><button>Upload</button></form>";
+    }else{
+      h+="<section><p>LittleFS nicht bereit. Initialisierung loescht vorhandene LittleFS-Daten, nicht NVS oder Firmware.</p><form method='post' action='/fs/init?token="+token+"'><button>LittleFS initialisieren</button></form></section>";
     }
-    h+="<h2>Firmware OTA</h2><p>Nur passende firmware.bin verwenden.</p><form method='post' enctype='multipart/form-data' action='/ota?token="+token+"'><input type='file' name='firmware' required><button>Update</button></form>";
-    web.send(200,"text/html",h);
+
+    sendPage(h);
+  });
+  web.on("/fs/init",HTTP_POST,[]{
+    if(!allowed()||fsOK){web.send(403,"text/plain","Initialisierung nicht verfuegbar");return;}
+    LittleFS.end();
+    fsOK=LittleFS.begin(true,"/littlefs",10,"littlefs");
+    if(!fsOK){web.send(500,"text/plain","LittleFS Initialisierung fehlgeschlagen");return;}
+    LittleFS.mkdir("/signals");
+    LittleFS.mkdir("/config");
+    File cfg=LittleFS.open("/config/wifi.conf","w");
+    if(cfg){cfg.println("hostname=cc1101");cfg.println("ssid="+savedSSID);cfg.println("credentials=NVS");cfg.close();}
+    String h=pageHead("LittleFS bereit");
+    h+="<section><p>LittleFS erfolgreich eingebunden. Das Geraet startet neu.</p></section>";
+    sendPage(h);
+    rebootAt=millis()+2000;
   });
   web.on("/download",HTTP_GET,[]{
     if(!auth())return;
@@ -151,7 +194,7 @@ void setupWeb() {
     if(!allowed()){web.send(403);return;}
     String n=web.arg("name");
     if(!fsOK||!validName(n)||!LittleFS.remove(filePath(n))){web.send(400);return;}
-    web.sendHeader("Location","/");web.send(303);
+    web.sendHeader("Location","/files");web.send(303);
   });
   web.on("/upload",HTTP_POST,[]{
     if(!allowed()){web.send(403);return;}
