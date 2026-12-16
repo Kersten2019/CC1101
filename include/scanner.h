@@ -12,6 +12,7 @@ struct State {
   bool running=false, valid=false, peakValid=false;
   uint32_t frequency=StartHz, peakFrequency=0, sweeps=0;
   float rssi=0, peak=0;
+  uint32_t events=0;
   int error=0;
 };
 const State& state();
@@ -19,6 +20,10 @@ void start();
 void stop();
 void resetPeak();
 void tick();
+struct Measurement { uint32_t us,hz; float rssi; };
+unsigned measurementCount();
+unsigned overwritten();
+bool measurement(unsigned i,Measurement& out);
 bool sample(unsigned index,float& value);
 bool peakSample(unsigned index,float& value);
 }
