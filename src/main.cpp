@@ -7,10 +7,11 @@
 #include "logger.h"
 #include "display.h"
 #include "radio.h"
+#include "rf_settings.h"
 #include "scanner.h"
 #include "encoder_led.h"
 
-constexpr char VERSION[] = "0.3.0-alpha.3";
+constexpr char VERSION[] = "0.3.0-alpha.4";
 RotaryEncoder encoder(ENC_A, ENC_B, RotaryEncoder::LatchMode::TWO03);
 bool fsOK=false;
 int radioStatus=-1, page=-1, selected=0, firstVisible=0;
@@ -32,6 +33,7 @@ void setup() {
   pinMode(ENC_KEY,INPUT_PULLUP);pinMode(USER_KEY,INPUT_PULLUP);
   Display::begin();
   EncoderLED::begin();
+  RFSettings::begin();
   radioStatus=Radio::begin();
   Scanner::begin();
   // Never format automatically; preserve existing recordings on mount failure.
@@ -56,6 +58,10 @@ void loop() {
     }else if((page==1||page==3)){
       scannerRow=constrain(scannerRow+(int)delta,0,3);
       render();
+    }else if(page==8){
+      if(settingsEditing)RFSettings::change(settingsRow,(int)delta);
+      else settingsRow=constrain(settingsRow+(int)delta,0,RFSettings::Rows-1);
+      render();
     }else if(page==7){
       settingsRow=constrain(settingsRow+(int)delta,0,1);
       render();
@@ -77,6 +83,10 @@ void loop() {
         else if(scannerRow==1)Scanner::resetPeak();
         else if(scannerRow==2)Scanner::nextProfile();
         else {Scanner::stop();page=-1;}
+      }else if(page==8){
+        if(settingsEditing){settingsEditing=false;RFSettings::save();}
+        else if(settingsRow==RFSettings::Rows-1){page=-1;}
+        else settingsEditing=true;
       }else if(page==7){
         if(settingsRow==1){Logger::write("INFO","ESP Neustart am Gerät");delay(100);ESP.restart();}
         else page=-1;
@@ -86,7 +96,7 @@ void loop() {
         else settingsEditing=true;
       }else{
         page=page==-1?selected:-1;
-        if(page==6||page==7){settingsRow=0;settingsEditing=false;}
+        if(page==6||page==7||page==8){settingsRow=0;settingsEditing=false;}
         if((page==1||page==3)){scannerRow=0;}
       }
       render();
