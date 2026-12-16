@@ -54,7 +54,7 @@ void loop() {
     }else if(page==6){
       if(settingsEditing){
         if(settingsRow==0)EncoderLED::changeMode((int)delta);
-        else if(settingsRow==1)EncoderLED::changeBrightness((int)delta);
+        else if(settingsRow==1)EncoderLED::changeBrightness(-(int)delta);
       }else settingsRow=constrain(settingsRow+(int)delta,0,2);
       render();
     }
