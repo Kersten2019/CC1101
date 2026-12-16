@@ -25,7 +25,7 @@ void drawUI(TFT_eSPI& target,const String& text,int x,int y,uint16_t fg,uint16_t
   uiFont.drawUTF8(x,y+12,text.c_str());
 }
 
-const char* menuItems[MENU_COUNT]={"Fernbedienungen","Scanner","Sniffer","Spektrum","Dateien","WLAN / OTA","Einstellungen","Systemstatus","RF Einstellungen"};
+const char* menuItems[MENU_COUNT]={"Fernbedienungen","Scanner","Sniffer","Spektrum","Dateien","WLAN / OTA","Einstellungen","Systemstatus"};
 
 }
 void begin(){
@@ -57,7 +57,7 @@ void render(const char* version,int page,int selected,int firstVisible,bool fsOK
     drawUI(tft,String(selected+1)+"/"+String(MENU_COUNT)+"  Druck: OK",8,266,TFT_LIGHTGREY,TFT_BLACK);
     drawUI(tft,"Drehen: Auswahl",8,284,TFT_LIGHTGREY,TFT_BLACK);
   } else {
-    drawUI(tft,menuItems[page],8,60,TFT_LIGHTGREY,TFT_BLACK);
+    drawUI(tft,page==RFPage?"Funkempfang (RF)":page==EncoderPage?"Encoder RGB":menuItems[page],8,60,TFT_LIGHTGREY,TFT_BLACK);
     if(page==1) {
       updateScanner();
       String labels[4]={Scanner::state().running?"Scan stoppen":"Scan starten","Peak zurücksetzen",String("Profil: ")+Scanner::profile().name,"Zurück"};
@@ -77,7 +77,14 @@ void render(const char* version,int page,int selected,int firstVisible,bool fsOK
       drawUI(tft,WebAdmin::address(),8,178,TFT_WHITE,TFT_BLACK);
       drawUI(tft,WebAdmin::isSetup()?"Browser: Setup":"Browser: WebIF",8,202,TFT_WHITE,TFT_BLACK);
     } else if(page==6) {
-      drawUI(tft,"Encoder RGB",8,84,TFT_WHITE,TFT_BLACK);
+      const char* labels[]={"Encoder RGB","Funkempfang (RF)","Zurück"};
+      for(int i=0;i<3;i++){
+        int y=90+i*39;
+        uint16_t bg=settingsRow==i?TFT_DARKGREEN:0x18E3;
+        tft.fillRoundRect(4,y,158,35,4,bg);
+        drawUI(tft,labels[i],8,y+10,TFT_WHITE,bg);
+      }
+    } else if(page==EncoderPage) {
       String labels[3]={String("Farbe: ")+EncoderLED::name(),String("Helligkeit: ")+EncoderLED::brightness()+"%","Zurück"};
       for(int i=0;i<3;i++){
         int y=110+i*34;
@@ -90,7 +97,7 @@ void render(const char* version,int page,int selected,int firstVisible,bool fsOK
       tft.fillRect(10,222,150*EncoderLED::brightness()/100,8,TFT_GREEN);
       tft.setTextColor(TFT_LIGHTGREY,TFT_BLACK);
       drawUI(tft,editing?"Drehen: Ändern":"Drehen: Auswahl",8,250,TFT_LIGHTGREY,TFT_BLACK);
-    } else if(page==8) {
+    } else if(page==RFPage) {
       int first=constrain(settingsRow-4,0,RFSettings::Rows-5);
       for(int i=0;i<5;i++){
         int n=first+i,y=80+i*39;
@@ -123,7 +130,7 @@ void render(const char* version,int page,int selected,int firstVisible,bool fsOK
       drawUI(tft,"Noch nicht aktiv",8,126,TFT_LIGHTGREY,TFT_BLACK);
     }
     tft.setTextColor(TFT_GREEN,TFT_BLACK);
-    drawUI(tft,(page==6||page==8)?(editing?"Druck: Speichern":"Druck: OK"):((page==1||page==3||page==7)?"Druck: OK":"Druck: Zurück"),8,284,TFT_GREEN,TFT_BLACK);
+    drawUI(tft,(page==6||page==8)?(editing?"Druck: Speichern":"Druck: OK"):((page==1||page==3||page==6||page==7)?"Druck: OK":"Druck: Zurück"),8,284,TFT_GREEN,TFT_BLACK);
   }
   tft.setTextColor(TFT_GREEN,TFT_BLACK);
   drawUI(tft,Scanner::state().running?"RF RX SCAN":"RF STANDBY",8,302,TFT_GREEN,TFT_BLACK);
