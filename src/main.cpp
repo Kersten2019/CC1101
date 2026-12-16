@@ -10,7 +10,7 @@
 #include "scanner.h"
 #include "encoder_led.h"
 
-constexpr char VERSION[] = "0.3.0-alpha.2";
+constexpr char VERSION[] = "0.3.0-alpha.3";
 RotaryEncoder encoder(ENC_A, ENC_B, RotaryEncoder::LatchMode::TWO03);
 bool fsOK=false;
 int radioStatus=-1, page=-1, selected=0, firstVisible=0;
@@ -56,6 +56,9 @@ void loop() {
     }else if((page==1||page==3)){
       scannerRow=constrain(scannerRow+(int)delta,0,3);
       render();
+    }else if(page==7){
+      settingsRow=constrain(settingsRow+(int)delta,0,1);
+      render();
     }else if(page==6){
       if(settingsEditing){
         if(settingsRow==0)EncoderLED::changeMode((int)delta);
@@ -74,13 +77,16 @@ void loop() {
         else if(scannerRow==1)Scanner::resetPeak();
         else if(scannerRow==2)Scanner::nextProfile();
         else {Scanner::stop();page=-1;}
+      }else if(page==7){
+        if(settingsRow==1){Logger::write("INFO","ESP Neustart am Gerät");delay(100);ESP.restart();}
+        else page=-1;
       }else if(page==6){
         if(settingsEditing){settingsEditing=false;EncoderLED::save();}
         else if(settingsRow==2){EncoderLED::save();page=-1;}
         else settingsEditing=true;
       }else{
         page=page==-1?selected:-1;
-        if(page==6){settingsRow=0;settingsEditing=false;}
+        if(page==6||page==7){settingsRow=0;settingsEditing=false;}
         if((page==1||page==3)){scannerRow=0;}
       }
       render();
