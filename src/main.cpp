@@ -8,7 +8,7 @@
 #include "board_pins.h"
 #include "web_admin.h"
 
-constexpr char VERSION[] = "0.1.0-alpha.8";
+constexpr char VERSION[] = "0.1.0-alpha.9";
 TFT_eSPI tft;
 RotaryEncoder encoder(ENC_A, ENC_B, RotaryEncoder::LatchMode::TWO03);
 SPIClass radioSPI(HSPI);
