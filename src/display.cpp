@@ -1,4 +1,5 @@
 #include "display.h"
+#include "scanner.h"
 #include "encoder_led.h"
 #include "board_pins.h"
 #include "web_admin.h"
@@ -18,7 +19,7 @@ void begin(){
   tft.init();
   tft.setRotation(DISPLAY_ROTATION);
 }
-void render(const char* version,int page,int selected,int firstVisible,bool fsOK,int radioStatus,int settingsRow,bool editing) {
+void render(const char* version,int page,int selected,int firstVisible,bool fsOK,int radioStatus,int settingsRow,bool editing,int scannerRow) {
   digitalWrite(RF_CS,HIGH);
   digitalWrite(SD_CS,HIGH);
   tft.fillScreen(TFT_BLACK);
@@ -42,7 +43,17 @@ void render(const char* version,int page,int selected,int firstVisible,bool fsOK
     tft.drawString("Drehen: Auswahl",8,284,2);
   } else {
     tft.drawString(menuItems[page],8,60,2);
-    if(page==5) {
+    if(page==1) {
+      updateScanner();
+      const char* labels[3]={Scanner::state().running?"Scan stoppen":"Scan starten","Peak zuruecksetzen","Zurueck"};
+      for(int i=0;i<3;i++){
+        int y=192+i*29;
+        uint16_t bg=scannerRow==i?TFT_DARKGREEN:0x18E3;
+        tft.fillRoundRect(4,y,158,26,4,bg);
+        tft.setTextColor(TFT_WHITE,bg);
+        tft.drawString(labels[i],8,y+5,2);
+      }
+    } else if(page==5) {
       tft.drawString(WebAdmin::isSetup()?"Setup: offener AP":"WLAN Client",8,84,2);
       tft.drawString(WebAdmin::network(),8,106,2);
       tft.drawString(WebAdmin::isSetup()?"Ohne WLAN-Passwort":"WebIF ohne Login",8,130,2);
@@ -79,10 +90,27 @@ void render(const char* version,int page,int selected,int firstVisible,bool fsOK
       tft.drawString("Noch nicht aktiv",8,126,2);
     }
     tft.setTextColor(TFT_GREEN,TFT_BLACK);
-    tft.drawString(page==6?(editing?"Druck: Speichern":"Druck: OK"):"Druck: Zurueck",8,284,2);
+    tft.drawString(page==6?(editing?"Druck: Speichern":"Druck: OK"):(page==1?"Druck: OK":"Druck: Zurueck"),8,284,2);
   }
   tft.setTextColor(TFT_GREEN,TFT_BLACK);
-  tft.drawString("RF STANDBY",8,302,2);
+  tft.drawString(Scanner::state().running?"RF RX SCAN":"RF STANDBY",8,302,2);
+}
+void updateScanner(){
+  const auto& s=Scanner::state();
+  digitalWrite(RF_CS,HIGH);digitalWrite(SD_CS,HIGH);
+  tft.fillRect(4,80,162,108,TFT_BLACK);
+  tft.setTextColor(TFT_LIGHTGREY,TFT_BLACK);
+  tft.drawString("433.050 - 434.790 MHz",8,80,2);
+  tft.setTextColor(s.error?TFT_RED:TFT_GREEN,TFT_BLACK);
+  tft.drawString(s.error?String("RF Fehler: ")+s.error:(s.running?"SCAN AKTIV":"Scan gestoppt"),8,98,2);
+  tft.setTextColor(TFT_WHITE,TFT_BLACK);
+  tft.drawString(s.valid?String(s.frequency/1000000.0,3)+" MHz":"--- MHz",8,116,2);
+  tft.drawString(s.valid?String(s.rssi,1)+" dBm":"--- dBm",8,134,2);
+  tft.setTextColor(TFT_GREEN,TFT_BLACK);
+  tft.drawString(s.peakValid?String("Peak: ")+String(s.peak,1)+" dBm":"Peak: ---",8,152,2);
+  tft.drawString(s.peakValid?String(s.peakFrequency/1000000.0,3)+" MHz":"--- MHz",8,170,2);
+  tft.fillRect(4,300,162,20,TFT_BLACK);
+  tft.drawString(s.running?"RF RX SCAN":"RF STANDBY",8,302,2);
 }
 
 }
