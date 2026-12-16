@@ -10,7 +10,7 @@
 #include "scanner.h"
 #include "encoder_led.h"
 
-constexpr char VERSION[] = "0.2.0-alpha.1";
+constexpr char VERSION[] = "0.3.0-alpha.1";
 RotaryEncoder encoder(ENC_A, ENC_B, RotaryEncoder::LatchMode::TWO03);
 bool fsOK=false;
 int radioStatus=-1, page=-1, selected=0, firstVisible=0;
@@ -52,7 +52,7 @@ void loop() {
       if(selected<firstVisible)firstVisible=selected;
       if(selected>=firstVisible+Display::VisibleRows)firstVisible=selected-Display::VisibleRows+1;
       render();
-    }else if(page==1){
+    }else if((page==1||page==3)){
       scannerRow=constrain(scannerRow+(int)delta,0,2);
       render();
     }else if(page==6){
@@ -68,7 +68,7 @@ void loop() {
   if(rawKey!=stableKey && millis()-keyChanged>=35) {
     stableKey=rawKey;
     if(stableKey==LOW) {
-      if(page==1){
+      if((page==1||page==3)){
         if(scannerRow==0){if(Scanner::state().running)Scanner::stop();else Scanner::start();}
         else if(scannerRow==1)Scanner::resetPeak();
         else {Scanner::stop();page=-1;}
@@ -79,15 +79,16 @@ void loop() {
       }else{
         page=page==-1?selected:-1;
         if(page==6){settingsRow=0;settingsEditing=false;}
-        if(page==1){scannerRow=0;}
+        if((page==1||page==3)){scannerRow=0;}
       }
       render();
     }
   }
   Scanner::tick();
   static uint32_t lastScanPaint=0;
-  if(page==1 && millis()-lastScanPaint>=250){
-    lastScanPaint=millis();Display::updateScanner();
+  if((page==1||page==3) && millis()-lastScanPaint>=250){
+    lastScanPaint=millis();
+    if(page==3)Display::updateSpectrum(scannerRow);else Display::updateScanner();
   }
   EncoderLED::tick();
   WebAdmin::tick();
