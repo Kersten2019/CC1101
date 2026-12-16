@@ -13,7 +13,7 @@ bool prefsOK=false, changed=false;
 int selectedMode=11, level=25;
 uint16_t hue=0;
 uint32_t lastFrame=0;
-const char* names[ModeCount]={"Aus","Rot","Gruen","Blau","Gelb","Orange","Cyan","Magenta","Violett","Weiss","Warmweiss","Regenbogen"};
+const char* names[ModeCount]={"Aus","Rot","Grün","Blau","Gelb","Orange","Cyan","Magenta","Violett","Weiß","Warmweiß","Regenbogen"};
 const uint32_t colors[11]={0x000000,0xFF0000,0x00FF00,0x0000FF,0xFFFF00,0xFF6000,0x00FFFF,0xFF00FF,0x8000FF,0xFFFFFF,0xFFB060};
 void draw(){
   pixels.setBrightness((level*255+50)/100);
