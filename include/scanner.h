@@ -15,4 +15,5 @@ void stop();
 void resetPeak();
 void tick();
 bool sample(unsigned index,float& value);
+bool peakSample(unsigned index,float& value);
 }
