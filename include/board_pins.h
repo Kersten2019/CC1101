@@ -5,3 +5,4 @@ constexpr int RF_GDO0=3, RF_GDO2=38, RF_SW1=47, RF_SW0=48;
 constexpr int ENC_A=4, ENC_B=5, ENC_KEY=0, USER_KEY=6;
 constexpr int SPI_SCK_PIN=11, SPI_MISO_PIN=10, SPI_MOSI_PIN=9;
 constexpr int DISPLAY_ROTATION=2;
+constexpr int ENC_LED_PIN=14, ENC_LED_COUNT=8;
