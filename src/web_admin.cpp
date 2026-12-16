@@ -151,12 +151,12 @@ void setupWeb() {
     String h=pageHead("Live-Konsole");
     h+="<script>const clearToken=\'"+token+"\';</script>";
     h+=R"HTML(<section><p id="logstatus">Live-Aktualisierung alle 500 ms</p><pre id="log" style="background:#101820;padding:12px;max-height:420px;overflow:auto" aria-live="off"></pre><button id="pause">Pause</button><button id="clear" class="remove">Log löschen</button><a class="download" href="/logs/download">Log herunterladen</a><p>RF-Messdaten nach Scan-Stopp:</p><a class="download" href="/logs/rf.csv">Messwerte CSV</a></section><script>
-let paused=false,busy=false,clearing=false,generation=0;
+let paused=false,busy=false,clearing=false,generation=0,revision='';
 const log=document.getElementById('log'), status=document.getElementById('logstatus'), button=document.getElementById('pause');
-async function refresh(){if(paused||busy||clearing)return;busy=true;const epoch=generation;try{const r=await fetch('/logs/data',{cache:'no-store'});if(!r.ok)throw Error();const text=await r.text();if(!paused&&epoch===generation){const follow=log.scrollHeight-log.scrollTop-log.clientHeight<30;log.textContent=text;if(follow)log.scrollTop=log.scrollHeight;status.textContent='Live - Aktualisierung alle 500 ms';}}catch(e){if(!paused)status.textContent='Verbindung unterbrochen';}finally{busy=false;}}
+async function refresh(){if(paused||busy||clearing)return;busy=true;const epoch=generation;try{const r=await fetch('/logs/data?rev='+encodeURIComponent(revision),{cache:'no-store'});if(r.status===204)return;if(!r.ok)throw Error();const text=await r.text();if(!paused&&epoch===generation){const follow=log.scrollHeight-log.scrollTop-log.clientHeight<30;revision=r.headers.get('X-Log-Revision')||'';log.textContent=text;if(follow)log.scrollTop=log.scrollHeight;status.textContent='Live - Aktualisierung alle 500 ms';}}catch(e){if(!paused)status.textContent='Verbindung unterbrochen';}finally{busy=false;}}
 button.onclick=()=>{paused=!paused;button.textContent=paused?'Fortsetzen':'Pause';status.textContent=paused?'Pausiert':'Live';if(!paused)refresh();};
 const clearButton=document.getElementById('clear');
-clearButton.onclick=async()=>{if(clearing)return;clearing=true;clearButton.disabled=true;++generation;try{const r=await fetch('/logs/clear?token='+encodeURIComponent(clearToken),{method:'POST',cache:'no-store'});if(!r.ok)throw Error();log.textContent='';status.textContent=paused?'Log gelöscht - pausiert':'Log gelöscht - Live';}catch(e){status.textContent='Log konnte nicht gelöscht werden';}finally{clearing=false;clearButton.disabled=false;}};
+clearButton.onclick=async()=>{if(clearing)return;clearing=true;clearButton.disabled=true;++generation;try{const r=await fetch('/logs/clear?token='+encodeURIComponent(clearToken),{method:'POST',cache:'no-store'});if(!r.ok)throw Error();revision='';log.textContent='';status.textContent=paused?'Log gelöscht - pausiert':'Log gelöscht - Live';}catch(e){status.textContent='Log konnte nicht gelöscht werden';}finally{clearing=false;clearButton.disabled=false;}};
 refresh();setInterval(refresh,500);
 </script>)HTML";
     sendPage(h);
@@ -164,6 +164,9 @@ refresh();setInterval(refresh,500);
   web.on("/logs/data",HTTP_GET,[]{
     if(!auth())return;
     web.sendHeader("Cache-Control","no-store");
+    String rev=String(Logger::revision());
+    if(web.arg("rev")==rev){web.send(204);return;}
+    web.sendHeader("X-Log-Revision",rev);
     web.send(200,"text/plain; charset=utf-8",Logger::snapshot());
   });
   web.on("/logs/clear",HTTP_POST,[]{
@@ -177,6 +180,7 @@ refresh();setInterval(refresh,500);
     if(Scanner::state().running){web.send(409,"text/plain","Bitte Scan zuerst stoppen");return;}
     web.sendHeader("Cache-Control","no-store");
     web.sendHeader("Content-Disposition","attachment; filename=rf.csv");
+    web.sendHeader("X-RF-Overwritten",String(Scanner::overwritten()));
     web.setContentLength(CONTENT_LENGTH_UNKNOWN);
     web.send(200,"text/csv","time_us,frequency_hz,rssi_dbm\n");
     String chunk;chunk.reserve(4096);
