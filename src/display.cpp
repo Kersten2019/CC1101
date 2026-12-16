@@ -11,6 +11,41 @@ namespace {
 TFT_eSPI tft;
 TFT_eSprite spectrum(&tft);
 constexpr int MENU_COUNT=MenuCount, VISIBLE_ROWS=VisibleRows;
+
+// Font 2 is ASCII-only. Render German glyphs with a small matching
+// bitmap while retaining the existing font and layout for ASCII.
+template<class T> void drawGerman(T& target,const String& text,int x,int y,uint16_t fg,uint16_t bg){
+  const char* p=text.c_str();
+  while(*p){
+    uint8_t c=uint8_t(*p++);
+    if(c==0xC3 && *p){
+      uint8_t d=uint8_t(*p++);
+      const char* base=nullptr;
+      switch(d){
+        case 0xA4:base="a";break;case 0xB6:base="o";break;case 0xBC:base="u";break;
+        case 0x84:base="A";break;case 0x96:base="O";break;case 0x9C:base="U";break;
+      }
+      if(base){
+        int w=target.textWidth(base,2);
+        target.drawString(base,x,y,2);
+        target.fillRect(x+w/3-1,y,2,2,fg);
+        target.fillRect(x+2*w/3-1,y,2,2,fg);
+        x+=w;continue;
+      }
+      if(d==0x9F){
+        // 8x12 sharp-s bitmap; only the foreground is drawn after clearing.
+        const uint8_t rows[]={0x38,0x44,0x44,0x48,0x50,0x48,0x44,0x44,0x44,0x58,0x40,0x40};
+        target.fillRect(x,y,9,16,bg);
+        for(int j=0;j<12;j++)for(int k=0;k<8;k++)if(rows[j]&(0x80>>k))target.drawPixel(x+k,y+2+j,fg);
+        x+=9;continue;
+      }
+      c='?';
+    }
+    char ch[2]={char(c),0};
+    x+=target.drawString(ch,x,y,2);
+  }
+}
+
 const char* menuItems[MENU_COUNT]={"Fernbedienungen","Scanner","Sniffer","Spektrum","Dateien","WLAN / OTA","Einstellungen","Systemstatus"};
 
 }
@@ -46,13 +81,13 @@ void render(const char* version,int page,int selected,int firstVisible,bool fsOK
     tft.drawString(menuItems[page],8,60,2);
     if(page==1) {
       updateScanner();
-      const char* labels[3]={Scanner::state().running?"Scan stoppen":"Scan starten","Peak zuruecksetzen","Zurueck"};
+      const char* labels[3]={Scanner::state().running?"Scan stoppen":"Scan starten","Peak zurücksetzen","Zurück"};
       for(int i=0;i<3;i++){
         int y=192+i*29;
         uint16_t bg=scannerRow==i?TFT_DARKGREEN:0x18E3;
         tft.fillRoundRect(4,y,158,26,4,bg);
         tft.setTextColor(TFT_WHITE,bg);
-        tft.drawString(labels[i],8,y+5,2);
+        drawGerman(tft,labels[i],8,y+5,TFT_WHITE,bg);
       }
     } else if(page==3) {
       updateSpectrum(scannerRow);
@@ -64,18 +99,18 @@ void render(const char* version,int page,int selected,int firstVisible,bool fsOK
       tft.drawString(WebAdmin::isSetup()?"Browser: Setup":"Browser: WebIF",8,202,2);
     } else if(page==6) {
       tft.drawString("Encoder RGB",8,84,2);
-      String labels[3]={String("Farbe: ")+EncoderLED::name(),String("Helligkeit: ")+EncoderLED::brightness()+"%","Zurueck"};
+      String labels[3]={String("Farbe: ")+EncoderLED::name(),String("Helligkeit: ")+EncoderLED::brightness()+"%","Zurück"};
       for(int i=0;i<3;i++){
         int y=110+i*34;
         uint16_t bg=settingsRow==i?(editing?TFT_BLUE:TFT_DARKGREEN):0x18E3;
         tft.fillRoundRect(4,y,158,30,4,bg);
         tft.setTextColor(TFT_WHITE,bg);
-        tft.drawString(labels[i],8,y+7,2);
+        drawGerman(tft,labels[i],8,y+7,TFT_WHITE,bg);
       }
       tft.drawRect(8,220,154,12,TFT_LIGHTGREY);
       tft.fillRect(10,222,150*EncoderLED::brightness()/100,8,TFT_GREEN);
       tft.setTextColor(TFT_LIGHTGREY,TFT_BLACK);
-      tft.drawString(editing?"Drehen: Aendern":"Drehen: Auswahl",8,250,2);
+      drawGerman(tft,editing?"Drehen: Ändern":"Drehen: Auswahl",8,250,TFT_LIGHTGREY,TFT_BLACK);
     } else if(page==7) {
       tft.drawString("433.920 MHz",8,90,2);
       tft.drawString(radioStatus==0?"CC1101: OK":"CC1101: FEHLER",8,114,2);
@@ -93,7 +128,7 @@ void render(const char* version,int page,int selected,int firstVisible,bool fsOK
       tft.drawString("Noch nicht aktiv",8,126,2);
     }
     tft.setTextColor(TFT_GREEN,TFT_BLACK);
-    tft.drawString(page==6?(editing?"Druck: Speichern":"Druck: OK"):((page==1||page==3)?"Druck: OK":"Druck: Zurueck"),8,284,2);
+    drawGerman(tft,page==6?(editing?"Druck: Speichern":"Druck: OK"):((page==1||page==3)?"Druck: OK":"Druck: Zurück"),8,284,TFT_GREEN,TFT_BLACK);
   }
   tft.setTextColor(TFT_GREEN,TFT_BLACK);
   tft.drawString(Scanner::state().running?"RF RX SCAN":"RF STANDBY",8,302,2);
@@ -159,13 +194,13 @@ void updateSpectrum(int row){
   spectrum.setTextColor(TFT_YELLOW,TFT_BLACK);spectrum.drawString("Max-Hold",49,132,1);
   spectrum.setTextColor(TFT_WHITE,TFT_BLACK);
   spectrum.drawString(s.peakValid?String(s.peakFrequency/1000000.0,3)+" MHz "+String(s.peak,0)+"dBm":"Peak: ---",4,145,2);
-  const char* labels[3]={s.running?"Scan stoppen":"Scan starten","Peak Reset","Zurueck"};
+  const char* labels[3]={s.running?"Scan stoppen":"Scan starten","Peak Reset","Zurück"};
   for(int i=0;i<3;i++){
     int y=164+i*18;
     uint16_t bg=row==i?TFT_DARKGREEN:0x18E3;
     spectrum.fillRoundRect(4,y,158,17,3,bg);
     spectrum.setTextColor(TFT_WHITE,bg);
-    spectrum.drawString(labels[i],8,y+1,2);
+    drawGerman(spectrum,labels[i],8,y+1,TFT_WHITE,bg);
   }
   spectrum.pushSprite(0,79);
 }
