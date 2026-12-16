@@ -1,5 +1,6 @@
 #include "web_admin.h"
 #include "build_info.h"
+#include "logger.h"
 #include <Preferences.h>
 #include <DNSServer.h>
 #include <ESPmDNS.h>
@@ -60,6 +61,7 @@ String htmlEscape(const String& in) {
   return out;
 }
 void startSetup(){
+  Logger::write("INFO","WLAN Setup-Modus gestartet");
   MDNS.end();
   WiFi.disconnect(false,false);
   WiFi.mode(WIFI_AP_STA);
@@ -68,16 +70,20 @@ void startSetup(){
   if(wifiOK)dns.start(53,"*",WiFi.softAPIP());
 }
 bool connectStation(const String& name,const String& password){
+  Logger::write("INFO","WLAN Verbindungsversuch");
   WiFi.begin(name.c_str(),password.c_str());
   unsigned long start=millis();
   while(WiFi.status()!=WL_CONNECTED && millis()-start<18000){delay(100);}
-  return WiFi.status()==WL_CONNECTED;
+  bool ok=WiFi.status()==WL_CONNECTED;
+  Logger::write(ok?"INFO":"WARN",ok?"WLAN verbunden: "+WiFi.localIP().toString():String("WLAN Verbindung fehlgeschlagen"));
+  return ok;
 }
 void setupPortal(bool scan=false){
-  String h="<!doctype html><meta name='viewport' content='width=device-width,initial-scale=1'><title>T-Embedded CC1101 WLAN</title><style>body{background:#252525;color:#eee;font:16px sans-serif;max-width:440px;margin:20px auto;padding:16px}input,select,button{box-sizing:border-box;width:100%;padding:12px;margin:6px 0}button{background:#178844;color:white;border:0}</style><h1>T-Embedded CC1101</h1><h2>WLAN konfigurieren</h2><p>Offener Setup-AP. Nur in vertrauenswuerdiger Umgebung verwenden.</p><form method='post' action='/wifi/scan'><button type='submit'>Nach WLAN suchen</button></form><form method='post' action='/wifi/save'>";
+  String h="<!doctype html><meta name='viewport' content='width=device-width,initial-scale=1'><title>T-Embedded CC1101 WLAN</title><link rel='icon' type='image/svg+xml' href='/favicon.svg'><style>body{background:#252525;color:#eee;font:16px sans-serif;max-width:440px;margin:20px auto;padding:16px}input,select,button{box-sizing:border-box;width:100%;padding:12px;margin:6px 0}button{background:#178844;color:white;border:0}</style><h1>T-Embedded CC1101</h1><h2>WLAN konfigurieren</h2><p>Offener Setup-AP. Nur in vertrauenswuerdiger Umgebung verwenden.</p><form method='post' action='/wifi/scan'><button type='submit'>Nach WLAN suchen</button></form><form method='post' action='/wifi/save'>";
   if(scan){
     h+="<label>Gefundene Netzwerke</label><select onchange='document.getElementById(&quot;ssid&quot;).value=this.value'><option value=''>Bitte waehlen</option>";
   int n=WiFi.scanNetworks(false,true);
+  Logger::write(n>=0?"INFO":"WARN","WLAN Scan Ergebnis="+String(n));
   for(int i=0;i<n;i++){
     String name=WiFi.SSID(i);
     if(name.length())h+="<option value='"+htmlEscape(name)+"'>"+htmlEscape(name)+" ("+String(WiFi.RSSI(i))+" dBm)</option>";
@@ -91,7 +97,7 @@ void setupPortal(bool scan=false){
   web.send(200,"text/html",h);
 }
 String pageHead(const String& title){
-  return String(R"HTML(<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>T-Embedded CC1101</title><style>
+  return String(R"HTML(<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>T-Embedded CC1101</title><link rel="icon" type="image/svg+xml" href="/favicon.svg"><style>
 :root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#11171d;color:#e5edf3;font:16px system-ui,sans-serif}main{max-width:640px;margin:auto;padding:20px}header{border-bottom:1px solid #33414a;padding-bottom:16px;margin-bottom:20px}header b{font-size:23px;color:#75e0b0}header a{display:block;margin-top:8px}.back{display:block;padding:13px 16px;margin:12px 0;background:#34434e;color:#fff;text-decoration:none;border-radius:8px;text-align:center;font-weight:600}progress{width:100%;height:16px;accent-color:#75e0b0}.filecard{border-top:1px solid #34434e;padding:14px 0;overflow-wrap:anywhere}.download{display:block;background:#198655;color:#fff;text-decoration:none;padding:12px;border-radius:8px;text-align:center;font-weight:600}.remove{background:#34434e}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px monospace;line-height:1.6}h1{font-size:22px}h2{font-size:18px}p{line-height:1.5}section,.tile{display:block;background:#1c2630;border:1px solid #34434e;border-radius:12px;padding:18px;margin:12px 0}.tile{text-decoration:none;color:#edf5fa;font-size:18px;font-weight:600}.tile small{display:block;color:#aabac7;margin-top:6px;font-size:14px;font-weight:400}small{color:#75e0b0}a{color:#75e0b0}button,input{max-width:100%;padding:12px;margin:8px 0;border-radius:8px}button{background:#198655;color:white;border:0;width:100%;cursor:pointer}form{margin:8px 0}</style></head><body><main><header><b>T-Embedded CC1101</b></header><h1>)HTML")+htmlEscape(title)+"</h1>"+(title=="Uebersicht"?"":"<a class=\"back\" href=\"/\">&#8592; Zur&uuml;ck zum Hauptmen&uuml;</a>");
 }
 void sendPage(const String& body){
@@ -123,7 +129,8 @@ void setupWeb() {
     web.send(200,"text/html","WLAN gespeichert. Verbinde dich mit deinem Heimnetz. IP: "+WiFi.localIP().toString()+" – cc1101.local");
     rebootAt=millis()+2000;
   });
-  web.on("/favicon.ico",HTTP_GET,[]{web.send(204);});
+  web.on("/favicon.svg",HTTP_GET,[]{web.sendHeader("Cache-Control","public, max-age=86400");web.send(200,"image/svg+xml",R"SVG(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect x="2" y="2" width="60" height="60" rx="14" fill="#11171d" stroke="#75e0b0" stroke-width="3"/><g fill="none" stroke="#75e0b0" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M25 25V10l8-5M20 25h24v30H20z"/><path d="M25 39l4-7 5 12 5-7"/><path d="M42 13q8 4 8 12M46 7q13 6 13 18"/></g><circle cx="32" cy="50" r="2" fill="#75e0b0"/></svg>)SVG");});
+  web.on("/favicon.ico",HTTP_GET,[]{web.sendHeader("Location","/favicon.svg");web.send(302);});
   web.on("/generate_204",HTTP_GET,[]{web.sendHeader("Location","http://192.168.4.1/");web.send(setupMode?302:204);});
   web.onNotFound([](){
     if(setupMode){web.sendHeader("Location","http://192.168.4.1/");web.send(302);}
@@ -135,7 +142,31 @@ void setupWeb() {
     String h=pageHead("Uebersicht");
     h+="<section><small>SYSTEM ONLINE</small><h2>Firmware "+htmlEscape(VERSION)+"</h2><p>IP: "+WiFi.localIP().toString()+"</p><p>CC1101: "+String(radioStatus==0?"OK":"Fehler")+" | LittleFS: "+String(fsOK?"OK":"Nicht bereit")+"</p></section>";
     h+="<a class='tile' href='/files'>LittleFS / Dateimanager<small>Speicher, Import und Export</small></a><a class='tile' href='/ota'>OTA Firmwareupdate<small>Neue Firmware installieren</small></a><a class='tile' href='/system'>Systeminformationen<small>WLAN, Funkchip und Speicher</small></a>";
+    h+="<a class=\'tile\' href=\'/logs\'>Live-Konsole<small>Systemmeldungen und Diagnose</small></a>";
     sendPage(h);
+  });
+  web.on("/logs",HTTP_GET,[]{
+    if(!auth())return;
+    String h=pageHead("Live-Konsole");
+    h+=R"HTML(<section><p id="logstatus">Live-Aktualisierung alle 2 Sekunden</p><pre id="log" style="background:#101820;padding:12px;max-height:420px;overflow:auto" aria-live="off"></pre><button id="pause">Pause</button><a class="download" href="/logs/download">Log herunterladen</a></section><script>
+let paused=false,busy=false;
+const log=document.getElementById('log'), status=document.getElementById('logstatus'), button=document.getElementById('pause');
+async function refresh(){if(paused||busy)return;busy=true;try{const r=await fetch('/logs/data',{cache:'no-store'});if(!r.ok)throw Error();const text=await r.text();if(!paused){const follow=log.scrollHeight-log.scrollTop-log.clientHeight<30;log.textContent=text;if(follow)log.scrollTop=log.scrollHeight;status.textContent='Live - Aktualisierung alle 2 Sekunden';}}catch(e){if(!paused)status.textContent='Verbindung unterbrochen';}finally{busy=false;}}
+button.onclick=()=>{paused=!paused;button.textContent=paused?'Fortsetzen':'Pause';status.textContent=paused?'Pausiert':'Live';if(!paused)refresh();};
+refresh();setInterval(refresh,2000);
+</script>)HTML";
+    sendPage(h);
+  });
+  web.on("/logs/data",HTTP_GET,[]{
+    if(!auth())return;
+    web.sendHeader("Cache-Control","no-store");
+    web.send(200,"text/plain; charset=utf-8",Logger::snapshot());
+  });
+  web.on("/logs/download",HTTP_GET,[]{
+    if(!auth())return;
+    web.sendHeader("Cache-Control","no-store");
+    web.sendHeader("Content-Disposition","attachment; filename=system.log");
+    web.send(200,"text/plain; charset=utf-8",Logger::snapshot());
   });
   web.on("/ota",HTTP_GET,[]{
     if(!auth())return;
@@ -187,6 +218,7 @@ void setupWeb() {
     if(!allowed()||fsOK){web.send(403,"text/plain","Initialisierung nicht verfuegbar");return;}
     LittleFS.end();
     fsOK=LittleFS.begin(true,"/littlefs",10,"littlefs");
+    Logger::write(fsOK?"INFO":"ERROR",fsOK?"LittleFS initialisiert":"LittleFS Initialisierung fehlgeschlagen");
     if(!fsOK){web.send(500,"text/plain","LittleFS Initialisierung fehlgeschlagen");return;}
     LittleFS.mkdir("/signals");
     LittleFS.mkdir("/config");
@@ -205,15 +237,18 @@ void setupWeb() {
     if(!f||f.isDirectory()){web.send(404);return;}
     web.sendHeader("Content-Disposition","attachment; filename=\""+n+"\"");
     web.streamFile(f,"application/octet-stream");
+    Logger::write("INFO","Datei Download: "+n);
   });
   web.on("/delete",HTTP_POST,[]{
     if(!allowed()){web.send(403);return;}
     String n=web.arg("name");
     if(!fsOK||!validName(n)||!LittleFS.remove(filePath(n))){web.send(400);return;}
+    Logger::write("INFO","Datei geloescht: "+n);
     web.sendHeader("Location","/files");web.send(303);
   });
   web.on("/upload",HTTP_POST,[]{
     if(!allowed()){web.send(403);return;}
+    Logger::write(uploadOK?"INFO":"WARN",uploadOK?"Datei Upload erfolgreich":"Datei Upload fehlgeschlagen");
     String h=pageHead(uploadOK?"Datei gespeichert":"Upload fehlgeschlagen");
     h+="<a class=\"back\" href=\"/files\">Zum Dateimanager</a>";sendPage(h);
   },[]{
@@ -234,6 +269,7 @@ void setupWeb() {
   });
   web.on("/ota",HTTP_POST,[]{
     if(!allowed()){web.send(403);return;}
+    Logger::write(otaOK?"INFO":"ERROR",otaOK?"OTA erfolgreich":"OTA fehlgeschlagen");
     String h=pageHead(otaOK?"Update erfolgreich":"Update fehlgeschlagen");
     h+=otaOK?"<section>Das Geraet startet neu.</section>":"<a class=\"back\" href=\"/ota\">Zur OTA-Seite</a>";sendPage(h);
     if(otaOK)rebootAt=millis()+1500;
@@ -250,6 +286,7 @@ void setupWeb() {
     }
   });
   web.begin();
+  Logger::write("INFO","Webserver gestartet");
 }
 
 
@@ -277,8 +314,8 @@ void tick(){
   if(setupMode)dns.processNextRequest();
   if(wifiOK)web.handleClient();
   if(!setupMode){
-    if(WiFi.status()==WL_CONNECTED)lostSince=0;
-    else if(!lostSince)lostSince=millis();
+    if(WiFi.status()==WL_CONNECTED){if(lostSince)Logger::write("INFO","WLAN wieder verbunden");lostSince=0;}
+    else if(!lostSince){lostSince=millis();Logger::write("WARN","WLAN Verbindung verloren");}
     else if(millis()-lostSince>30000){startSetup();}
   }
   if(rebootAt && (int32_t)(millis()-rebootAt)>=0)ESP.restart();
