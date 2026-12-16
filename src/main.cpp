@@ -10,7 +10,7 @@
 #include "scanner.h"
 #include "encoder_led.h"
 
-constexpr char VERSION[] = "0.3.0-alpha.1";
+constexpr char VERSION[] = "0.3.0-alpha.2";
 RotaryEncoder encoder(ENC_A, ENC_B, RotaryEncoder::LatchMode::TWO03);
 bool fsOK=false;
 int radioStatus=-1, page=-1, selected=0, firstVisible=0;
@@ -33,6 +33,7 @@ void setup() {
   Display::begin();
   EncoderLED::begin();
   radioStatus=Radio::begin();
+  Scanner::begin();
   // Never format automatically; preserve existing recordings on mount failure.
   fsOK=LittleFS.begin(false,"/littlefs",10,"littlefs");
   if(fsOK)LittleFS.mkdir("/signals");
@@ -53,7 +54,7 @@ void loop() {
       if(selected>=firstVisible+Display::VisibleRows)firstVisible=selected-Display::VisibleRows+1;
       render();
     }else if((page==1||page==3)){
-      scannerRow=constrain(scannerRow+(int)delta,0,2);
+      scannerRow=constrain(scannerRow+(int)delta,0,3);
       render();
     }else if(page==6){
       if(settingsEditing){
@@ -71,6 +72,7 @@ void loop() {
       if((page==1||page==3)){
         if(scannerRow==0){if(Scanner::state().running)Scanner::stop();else Scanner::start();}
         else if(scannerRow==1)Scanner::resetPeak();
+        else if(scannerRow==2)Scanner::nextProfile();
         else {Scanner::stop();page=-1;}
       }else if(page==6){
         if(settingsEditing){settingsEditing=false;EncoderLED::save();}
