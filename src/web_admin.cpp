@@ -171,7 +171,31 @@ refresh();setInterval(refresh,2000);
   web.on("/ota",HTTP_GET,[]{
     if(!auth())return;
     String h=pageHead("OTA Firmwareupdate");
-    h+="<section><p>Installierte Version: "+htmlEscape(VERSION)+"</p><form method='post' enctype='multipart/form-data' action='/ota?token="+token+"'><input type='file' name='firmware' accept='.bin' required><button>Firmware installieren</button></form></section>";
+    h+="<section><p>Installierte Version: "+htmlEscape(VERSION)+"</p><form id='otaform' method='post' enctype='multipart/form-data' action='/ota?token="+token+"'><input type='file' name='firmware' accept='.bin' required><button id='otabutton'>Firmware installieren</button></form>";
+    h+=R"HTML(<div id="otaprogress" hidden><progress id="otabar" max="100" value="0"></progress><p id="otastatus" role="status" aria-live="polite">0 %</p><p>Geraet waehrend des Updates nicht ausschalten.</p></div></section><script>
+const form=document.getElementById('otaform'), button=document.getElementById('otabutton'), panel=document.getElementById('otaprogress'), bar=document.getElementById('otabar'), status=document.getElementById('otastatus');
+form.addEventListener('submit',function(e){
+  e.preventDefault();
+  if(button.disabled)return;
+  const data=new FormData(form), xhr=new XMLHttpRequest();
+  button.disabled=true; form.querySelector('input').disabled=true; panel.hidden=false;bar.value=0;status.textContent='Upload: 0 %';
+  xhr.open('POST',form.action);
+  xhr.setRequestHeader('X-OTA-Progress','1');
+  xhr.upload.onprogress=function(ev){
+    if(ev.lengthComputable){const p=Math.min(100,Math.floor(ev.loaded*100/ev.total));bar.value=p;status.textContent='Upload: '+p+' %';}
+    else{bar.removeAttribute('value');status.textContent='Firmware wird uebertragen ...';}
+  };
+  xhr.upload.onload=function(){bar.removeAttribute('value');status.textContent='Upload abgeschlossen. Firmware wird geprueft ...';};
+  function failed(message){bar.value=0;status.textContent=message;button.disabled=false;form.querySelector('input').disabled=false;}
+  xhr.onload=function(){
+    if(xhr.status===200&&xhr.responseText.trim()==='OTA_OK'){bar.value=100;status.textContent='100 % - Update erfolgreich. Geraet startet neu.';}
+    else failed('Update fehlgeschlagen (HTTP '+xhr.status+').');
+  };
+  xhr.onerror=function(){failed('Verbindung unterbrochen. Firmwarestand vor erneutem Upload pruefen.');};
+  xhr.onabort=function(){failed('Upload abgebrochen.');};
+  xhr.send(data);
+});
+</script>)HTML";
     sendPage(h);
   });
   web.on("/system",HTTP_GET,[]{
@@ -270,9 +294,16 @@ refresh();setInterval(refresh,2000);
   web.on("/ota",HTTP_POST,[]{
     if(!allowed()){web.send(403);return;}
     Logger::write(otaOK?"INFO":"ERROR",otaOK?"OTA erfolgreich":"OTA fehlgeschlagen");
+    if(web.header("X-OTA-Progress")=="1"){
+      web.send(otaOK?200:500,"text/plain",otaOK?"OTA_OK":"OTA_ERROR");
+      if(otaOK)rebootAt=millis()+1500;
+      otaOK=false;
+      return;
+    }
     String h=pageHead(otaOK?"Update erfolgreich":"Update fehlgeschlagen");
     h+=otaOK?"<section>Das Geraet startet neu.</section>":"<a class=\"back\" href=\"/ota\">Zur OTA-Seite</a>";sendPage(h);
     if(otaOK)rebootAt=millis()+1500;
+    otaOK=false;
   },[]{
     HTTPUpload &u=web.upload();
     if(u.status==UPLOAD_FILE_START) {
@@ -285,6 +316,8 @@ refresh();setInterval(refresh,2000);
       Update.abort();otaOK=false;
     }
   });
+  const char* headers[]={"X-OTA-Progress"};
+  web.collectHeaders(headers,1);
   web.begin();
   Logger::write("INFO","Webserver gestartet");
 }
