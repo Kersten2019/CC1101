@@ -1,6 +1,7 @@
 #include "web_admin.h"
 #include "build_info.h"
 #include "logger.h"
+#include "scanner.h"
 #include <Preferences.h>
 #include <DNSServer.h>
 #include <ESPmDNS.h>
@@ -212,7 +213,18 @@ form.addEventListener('submit',function(e){
     String h=pageHead("Systeminformationen");
     h+="<section><p>SSID: "+htmlEscape(savedSSID)+"</p><p>IP: "+WiFi.localIP().toString()+"</p><p>RSSI: "+String(WiFi.RSSI())+" dBm</p><p>CC1101: "+String(radioStatus)+"</p><p>Freier Heap: "+String(ESP.getFreeHeap())+" Bytes</p><p>LittleFS: "+String(fsOK?"OK":"Nicht bereit")+"</p></section>";
     h+="<section><h2>Firmware / Build</h2><pre>"+htmlEscape(BuildInfo::report(VERSION.c_str()))+"</pre></section>";
+    h+="<section><form method='post' action='/restart?token="+token+"'><button class='remove'>ESP neu starten</button></form></section>";
     sendPage(h);
+  });
+  web.on("/restart",HTTP_POST,[]{
+    if(!allowed()){web.send(403);return;}
+    if(rebootAt || Update.isRunning()){web.send(409,"text/plain","Neustart derzeit nicht möglich");return;}
+    Scanner::stop();
+    Logger::write("INFO","ESP Neustart über WebIF");
+    String h=pageHead("ESP Neustart");
+    h+="<section>Das Gerät startet neu. <a href='/'>Zur Übersicht</a></section>";
+    sendPage(h);
+    rebootAt=millis()+1000;
   });
   web.on("/files",HTTP_GET,[]{
     if(!auth())return;
