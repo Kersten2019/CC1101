@@ -9,5 +9,4 @@ bool connected();
 bool ready();
 String network();
 String address();
-String adminPassword();
 }
