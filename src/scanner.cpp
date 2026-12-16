@@ -2,9 +2,19 @@
 #include "radio.h"
 #include "logger.h"
 #include <Arduino.h>
+#include <Preferences.h>
 namespace Scanner {
 namespace {
 State s;
+constexpr Profile profiles[]={
+  {"Breit",433050000,434790000,71},
+  {"Schmal",433720000,434120000,17},
+  {"Fokus",433820000,434020000,9},
+  {"Fest",433920000,433920000,1}
+};
+unsigned profileIndex=0;
+Preferences prefs;
+bool prefsOK=false;
 unsigned index=0, readings=0;
 uint32_t due=0;
 float localPeak=-200;
@@ -23,10 +33,7 @@ bool validBins[Count]={};
 float peakBins[Count];
 bool validPeaks[Count]={};
 constexpr uint32_t SettleMs=8, SampleMs=3;
-uint32_t frequency(unsigned i){
-  uint32_t f=StartHz+i*StepHz;
-  return f>EndHz?EndHz:f;
-}
+
 void fail(int error){
   s.running=false;
   s.error=error;
@@ -41,16 +48,37 @@ bool tune(){
   return true;
 }
 }
+const Profile& profile(){return profiles[profileIndex];}
+uint32_t frequency(unsigned i){
+  uint32_t f=profile().startHz+i*StepHz;
+  return f>profile().endHz?profile().endHz:f;
+}
+void begin(){
+  prefsOK=prefs.begin("rfscan",false);
+  if(prefsOK)profileIndex=prefs.getUChar("profile",0)%4;
+  s.frequency=profile().startHz;
+  Logger::write("INFO",String("Scanner Profil: ")+profile().name);
+}
+void nextProfile(){
+  if(s.running)stop();
+  profileIndex=(profileIndex+1)%4;
+  s=State{};s.frequency=profile().startHz;
+  resetPeak();
+  for(unsigned i=0;i<Count;i++)validBins[i]=false;
+  if(!prefsOK||prefs.putUChar("profile",profileIndex)!=1)
+    Logger::write("WARN","Scanner Profil nicht gespeichert");
+  Logger::write("INFO",String("Scanner Profil: ")+profile().name);
+}
 const State& state(){return s;}
 void resetPeak(){s.peakValid=false;s.peakFrequency=0;s.peak=0;for(unsigned i=0;i<Count;i++)validPeaks[i]=false;resetLogWindow();if(s.running)Logger::write("INFO","Scanner Peak Reset");}
 void start(){
   if(s.running)return;
-  s=State{};index=0;resetPeak();
+  s=State{};s.frequency=profile().startHz;index=0;resetPeak();
   for(unsigned i=0;i<Count;i++)validBins[i]=false;
   int rc=Radio::prepareScan();
   if(rc){fail(rc);return;}
   s.running=true;
-  if(tune()){resetLogWindow();Logger::write("INFO","Scanner gestartet: 433.050-434.790 MHz, 25 kHz, RX");}
+  if(tune()){resetLogWindow();Logger::write("INFO",String("Scanner gestartet: ")+profile().name+" "+String(profile().startHz/1000000.0,3)+"-"+String(profile().endHz/1000000.0,3)+" MHz, RX");}
 }
 void stop(){
   if(!s.running)return;
@@ -72,16 +100,17 @@ void tick(){
   }
   if(!windowSamples||localPeak>windowPeak){windowPeak=localPeak;windowFrequency=s.frequency;}
   ++windowSamples;
-  if(++index==Count){index=0;s.sweeps++;}
+  if(++index==profile().count){index=0;if(profile().count>1)s.sweeps++;}
   if(millis()-lastLog>=LogIntervalMs)logWindow("Scan");
-  tune();
+  if(profile().count==1){readings=0;localPeak=-200;due=millis()+SampleMs;}
+  else tune();
 }
 bool sample(unsigned i,float& value){
-  if(i>=Count||!validBins[i])return false;
+  if(i>=profile().count||!validBins[i])return false;
   value=bins[i];return true;
 }
 bool peakSample(unsigned i,float& value){
-  if(i>=Count||!validPeaks[i])return false;
+  if(i>=profile().count||!validPeaks[i])return false;
   value=peakBins[i];return true;
 }
 }
