@@ -21,4 +21,26 @@ int begin(){
   return initStatus;
 }
 int status(){return initStatus;}
+int prepareScan(){
+  if(initStatus)return initStatus;
+  int rc=device.standby();
+  if(rc)return rc;
+  return device.setRxBandwidth(58.0f);
+}
+int tuneScan(uint32_t hz){
+  int rc=device.setFrequency(hz/1000000.0f);
+  if(rc)return rc;
+  return device.receiveDirectAsync();
+}
+float scanRSSI(){return device.getRSSI();}
+int stopScan(){
+  if(initStatus)return initStatus;
+  int rc=device.standby();
+  if(rc)return rc;
+  rc=device.setFrequency(DefaultFrequencyMHz);
+  if(rc)return rc;
+  rc=device.setRxBandwidth(135.0f);
+  if(rc)return rc;
+  return device.standby();
+}
 }
