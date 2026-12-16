@@ -8,8 +8,9 @@
 #include "board_pins.h"
 #include "web_admin.h"
 #include "build_info.h"
+#include "logger.h"
 
-constexpr char VERSION[] = "0.1.0-alpha.10";
+constexpr char VERSION[] = "0.1.0-alpha.11";
 TFT_eSPI tft;
 RotaryEncoder encoder(ENC_A, ENC_B, RotaryEncoder::LatchMode::TWO03);
 SPIClass radioSPI(HSPI);
@@ -80,6 +81,7 @@ void setup() {
   pinMode(LCD_BL,OUTPUT);digitalWrite(LCD_BL,HIGH);
   Serial.begin(115200);delay(100);
   Serial.print(BuildInfo::report(VERSION));
+  Logger::write("INFO",String("Firmware ")+VERSION+" gestartet");
   pinMode(ENC_KEY,INPUT_PULLUP);pinMode(USER_KEY,INPUT_PULLUP);
   tft.init();tft.setRotation(DISPLAY_ROTATION);
   pinMode(RF_SW1,OUTPUT);pinMode(RF_SW0,OUTPUT);
@@ -87,9 +89,11 @@ void setup() {
   radioSPI.begin(SPI_SCK_PIN,SPI_MISO_PIN,SPI_MOSI_PIN);
   radioStatus=radio.begin(433.92);
   if(radioStatus==0)radio.standby();
+  Logger::write(radioStatus==0?"INFO":"ERROR","CC1101 init result="+String(radioStatus));
   // Never format automatically; preserve existing recordings on mount failure.
   fsOK=LittleFS.begin(false,"/littlefs",10,"littlefs");
   if(fsOK)LittleFS.mkdir("/signals");
+  Logger::write(fsOK?"INFO":"ERROR",fsOK?"LittleFS eingebunden":"LittleFS mount fehlgeschlagen");
   WebAdmin::begin(fsOK,radioStatus,VERSION);
   Serial.printf("RF=%d FS=%d IP=%s\n",radioStatus,fsOK,WebAdmin::address().c_str());
   render();
