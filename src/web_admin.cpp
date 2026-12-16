@@ -74,19 +74,28 @@ bool connectStation(const String& name,const String& password){
   while(WiFi.status()!=WL_CONNECTED && millis()-start<18000){delay(100);}
   return WiFi.status()==WL_CONNECTED;
 }
-void setupPortal(){
-  String h="<!doctype html><meta name='viewport' content='width=device-width,initial-scale=1'><title>T-Embedded CC1101 WLAN</title><style>body{background:#252525;color:#eee;font:16px sans-serif;max-width:440px;margin:20px auto;padding:16px}input,select,button{box-sizing:border-box;width:100%;padding:12px;margin:6px 0}button{background:#178844;color:white;border:0}</style><h1>T-Embedded CC1101</h1><h2>WLAN konfigurieren</h2><p>Offener Setup-AP. Nur in vertrauenswuerdiger Umgebung verwenden.</p><form method='post' action='/wifi/save'><label>Netzwerk</label><select onchange='document.getElementById(&quot;ssid&quot;).value=this.value'><option value=''>Bitte waehlen</option>";
+void setupPortal(bool scan=false){
+  String h="<!doctype html><meta name='viewport' content='width=device-width,initial-scale=1'><title>T-Embedded CC1101 WLAN</title><style>body{background:#252525;color:#eee;font:16px sans-serif;max-width:440px;margin:20px auto;padding:16px}input,select,button{box-sizing:border-box;width:100%;padding:12px;margin:6px 0}button{background:#178844;color:white;border:0}</style><h1>T-Embedded CC1101</h1><h2>WLAN konfigurieren</h2><p>Offener Setup-AP. Nur in vertrauenswuerdiger Umgebung verwenden.</p><form method='post' action='/wifi/scan'><button type='submit'>Nach WLAN suchen</button></form><form method='post' action='/wifi/save'>";
+  if(scan){
+    h+="<label>Gefundene Netzwerke</label><select onchange='document.getElementById(&quot;ssid&quot;).value=this.value'><option value=''>Bitte waehlen</option>";
   int n=WiFi.scanNetworks(false,true);
   for(int i=0;i<n;i++){
     String name=WiFi.SSID(i);
     if(name.length())h+="<option value='"+htmlEscape(name)+"'>"+htmlEscape(name)+" ("+String(WiFi.RSSI(i))+" dBm)</option>";
   }
   WiFi.scanDelete();
-  h+="</select><label>SSID (auch manuell)</label><input id='ssid' name='ssid' maxlength='32' required><label>WLAN-Passwort</label><input name='password' type='password' maxlength='64'><button>Speichern und verbinden</button></form><a style='color:white' href='/'>Erneut suchen</a>";
+  h+="</select>";
+  if(n<=0)h+="<p>Keine Netzwerke gefunden. SSID manuell eingeben oder erneut suchen.</p>";
+  }
+  h+="<label>SSID (auch manuell)</label><input id='ssid' name='ssid' maxlength='32' required><label>WLAN-Passwort</label><input name='password' type='password' maxlength='64'><button>Speichern und verbinden</button></form>";
   web.sendHeader("Cache-Control","no-store");
   web.send(200,"text/html",h);
 }
 void setupWeb() {
+  web.on("/wifi/scan",HTTP_POST,[]{
+    if(!setupMode||web.client().localIP()!=WiFi.softAPIP()){web.send(403);return;}
+    setupPortal(true);
+  });
   web.on("/wifi/save",HTTP_POST,[]{
     if(!setupMode||!prefsOK||web.client().localIP()!=WiFi.softAPIP()){web.send(403,"text/plain","Setup nur ueber Setup-AP und mit NVS verfuegbar");return;}
     String name=web.arg("ssid"), password=web.arg("password");
