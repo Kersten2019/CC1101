@@ -1,0 +1,68 @@
+#include "rf_settings.h"
+#include "logger.h"
+#include <Preferences.h>
+namespace RFSettings {
+namespace {
+Preferences prefs;
+bool ready=false;
+struct Config {uint8_t preset=1,bw=1,lna=0,dvga=0,agc=0,mod=0;uint16_t freq=174;};
+Config c;
+const char* presets[]={"Empfindlich","Standard","Nahbereich","Individuell"};
+const char* gains[]={"Maximum","Hoch","Mittel","Niedrig"};
+const char* agcs[]={"Automatisch","Analog halten","Alles halten"};
+const char* mods[]={"OOK / ASK","2-FSK"};
+const unsigned widths[]={58,135,270,541};
+int wrap(int v,int d,int n){return ((v+d)%n+n)%n;}
+void preset(int p){
+ c.preset=p;
+ if(p==3)return;
+ c.bw=p;c.lna=p==2?3:0;c.dvga=p==2?3:0;c.agc=0;c.mod=0;
+}
+}
+void begin(){
+ ready=prefs.begin("rfsettings",false);
+ if(ready&&prefs.getBytesLength("config")==sizeof(c)){
+   Config saved;
+   if(prefs.getBytes("config",&saved,sizeof(saved))==sizeof(saved)&&saved.preset<4&&saved.bw<4&&saved.lna<4&&saved.dvga<4&&saved.agc<3&&saved.mod<2&&saved.freq<=348)c=saved;
+ }
+}
+String label(int row){
+ const char* labels[]={"Empfangsprofil","Bandbreite","Analog-Gain max.","Digital-Gain max.","Gain-Regelung","Signalart","Festfrequenz","Zurück"};
+ return row>=0&&row<Rows?labels[row]:"";
+}
+String value(int row){
+ switch(row){
+ case 0:return presets[c.preset];
+ case 1:return String(widths[c.bw])+" kHz";
+ case 2:return gains[c.lna];
+ case 3:return gains[c.dvga];
+ case 4:return agcs[c.agc];
+ case 5:return mods[c.mod];
+ case 6:return String(fixedHz()/1000000.0,3)+" MHz";
+ default:return "";
+ }
+}
+void change(int row,int delta){
+ if(!delta)return;
+ switch(row){
+ case 0:preset(wrap(c.preset,delta,4));break;
+ case 1:c.bw=wrap(c.bw,delta,4);c.preset=3;break;
+ case 2:c.lna=wrap(c.lna,delta,4);c.preset=3;break;
+ case 3:c.dvga=wrap(c.dvga,delta,4);c.preset=3;break;
+ case 4:c.agc=wrap(c.agc,delta,3);c.preset=3;break;
+ case 5:c.mod=wrap(c.mod,delta,2);c.preset=3;break;
+ case 6:c.freq=constrain((int)c.freq+delta,0,348);break;
+ }
+}
+void save(){
+ if(ready&&prefs.putBytes("config",&c,sizeof(c))==sizeof(c))Logger::write("INFO","RF Einstellungen gespeichert: "+value(0));
+ else Logger::write("WARN","RF Einstellungen nicht gespeichert");
+}
+void defaults(){c=Config{};}
+float bandwidth(){return widths[c.bw];}
+uint8_t lnaBits(){const uint8_t levels[]={0,2,4,7};return levels[c.lna]<<3;}
+uint8_t dvgaBits(){return c.dvga<<6;}
+uint8_t agcBits(){const uint8_t modes[]={0,8,12};return modes[c.agc];}
+bool ook(){return c.mod==0;}
+uint32_t fixedHz(){return 433050000UL+5000UL*c.freq;}
+}
