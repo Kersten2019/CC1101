@@ -1,4 +1,4 @@
-# T-Embedded CC1101 – 0.2.0-alpha.1
+# T-Embedded CC1101 – 0.3.0-alpha.1
 
 LilyGO T-Embed CC1101, PlatformIO / Arduino. Portrait 170x320, 433.92 MHz radio initialization and receive-only RSSI scanner, no SD.
 
@@ -33,3 +33,6 @@ Eight WS2812 LEDs on GPIO14. Settings provides ten static colors, off and rotati
 
 ## Frequency scanner
 Receive-only sweep 433.050–434.790 MHz, nominal 25 kHz spacing with a final shorter step to the upper endpoint (71 bins). 58 kHz requested RX bandwidth; 8 ms settling and three RSSI readings at 3 ms intervals per bin. Peak is the strongest sampled RSSI, not a decoded carrier frequency. Start/stop, reset peak, back; leaving returns radio to standby and restores default tuning. Scanner buffer is reusable for future spectrum view. No file export yet. Hardware/build verification pending.
+
+## Spectrum
+Same receive-only sweep engine as Scanner. Latest RSSI per bin (green), maximum since reset (yellow), fixed -120 to -20 dBm plot, 250 ms redraw using a 170x220 RGB565 sprite (~75 KiB RAM). Start/stop, reset max-hold, back. Sequential measurements, not simultaneous FFT. Build and hardware tests pending.
