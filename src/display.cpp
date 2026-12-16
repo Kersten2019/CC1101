@@ -1,4 +1,5 @@
 #include "display.h"
+#include "encoder_led.h"
 #include "board_pins.h"
 #include "web_admin.h"
 #include <TFT_eSPI.h>
@@ -17,7 +18,7 @@ void begin(){
   tft.init();
   tft.setRotation(DISPLAY_ROTATION);
 }
-void render(const char* version,int page,int selected,int firstVisible,bool fsOK,int radioStatus) {
+void render(const char* version,int page,int selected,int firstVisible,bool fsOK,int radioStatus,int settingsRow,bool editing) {
   digitalWrite(RF_CS,HIGH);
   digitalWrite(SD_CS,HIGH);
   tft.fillScreen(TFT_BLACK);
@@ -47,6 +48,20 @@ void render(const char* version,int page,int selected,int firstVisible,bool fsOK
       tft.drawString(WebAdmin::isSetup()?"Ohne WLAN-Passwort":"WebIF ohne Login",8,130,2);
       tft.drawString(WebAdmin::address(),8,178,2);
       tft.drawString(WebAdmin::isSetup()?"Browser: Setup":"Browser: WebIF",8,202,2);
+    } else if(page==6) {
+      tft.drawString("Encoder RGB",8,84,2);
+      String labels[3]={String("Farbe: ")+EncoderLED::name(),String("Helligkeit: ")+EncoderLED::brightness()+"%","Zurueck"};
+      for(int i=0;i<3;i++){
+        int y=110+i*34;
+        uint16_t bg=settingsRow==i?(editing?TFT_BLUE:TFT_DARKGREEN):0x18E3;
+        tft.fillRoundRect(4,y,158,30,4,bg);
+        tft.setTextColor(TFT_WHITE,bg);
+        tft.drawString(labels[i],8,y+7,2);
+      }
+      tft.drawRect(8,220,154,12,TFT_LIGHTGREY);
+      tft.fillRect(10,222,150*EncoderLED::brightness()/100,8,TFT_GREEN);
+      tft.setTextColor(TFT_LIGHTGREY,TFT_BLACK);
+      tft.drawString(editing?"Drehen: Aendern":"Drehen: Auswahl",8,250,2);
     } else if(page==7) {
       tft.drawString("433.920 MHz",8,90,2);
       tft.drawString(radioStatus==0?"CC1101: OK":"CC1101: FEHLER",8,114,2);
@@ -64,7 +79,7 @@ void render(const char* version,int page,int selected,int firstVisible,bool fsOK
       tft.drawString("Noch nicht aktiv",8,126,2);
     }
     tft.setTextColor(TFT_GREEN,TFT_BLACK);
-    tft.drawString("Druck: Zurueck",8,284,2);
+    tft.drawString(page==6?(editing?"Druck: Speichern":"Druck: OK"):"Druck: Zurueck",8,284,2);
   }
   tft.setTextColor(TFT_GREEN,TFT_BLACK);
   tft.drawString("RF STANDBY",8,302,2);
