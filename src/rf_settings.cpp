@@ -27,7 +27,7 @@ void begin(){
  }
 }
 String label(int row){
- const char* labels[]={"Empfangsprofil","Bandbreite","Analog-Gain max.","Digital-Gain max.","Gain-Regelung","Signalart","Festfrequenz","Zurück"};
+ const char* labels[]={"Empfangsprofil","Bandbreite","Empfangsverst. max.","Digitalverst. max.","Verstärkungsregelung","Signalart","Festfrequenz","Zurück"};
  return row>=0&&row<Rows?labels[row]:"";
 }
 String value(int row){
