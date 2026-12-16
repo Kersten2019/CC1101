@@ -92,7 +92,7 @@ void setupPortal(bool scan=false){
 }
 String pageHead(const String& title){
   return String(R"HTML(<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>T-Embedded CC1101</title><style>
-:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#11171d;color:#e5edf3;font:16px system-ui,sans-serif}main{max-width:640px;margin:auto;padding:20px}header{border-bottom:1px solid #33414a;padding-bottom:16px;margin-bottom:20px}header b{font-size:23px;color:#75e0b0}header a{display:block;margin-top:8px}.back{display:block;padding:13px 16px;margin:12px 0;background:#34434e;color:#fff;text-decoration:none;border-radius:8px;text-align:center;font-weight:600}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px monospace;line-height:1.6}h1{font-size:22px}h2{font-size:18px}p{line-height:1.5}section,.tile{display:block;background:#1c2630;border:1px solid #34434e;border-radius:12px;padding:18px;margin:12px 0}.tile{text-decoration:none;color:#edf5fa;font-size:18px;font-weight:600}.tile small{display:block;color:#aabac7;margin-top:6px;font-size:14px;font-weight:400}small{color:#75e0b0}a{color:#75e0b0}button,input{max-width:100%;padding:12px;margin:8px 0;border-radius:8px}button{background:#198655;color:white;border:0;width:100%;cursor:pointer}form{margin:8px 0}</style></head><body><main><header><b>T-Embedded CC1101</b></header><h1>)HTML")+htmlEscape(title)+"</h1>"+(title=="Uebersicht"?"":"<a class=\"back\" href=\"/\">&#8592; Zur&uuml;ck zum Hauptmen&uuml;</a>");
+:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#11171d;color:#e5edf3;font:16px system-ui,sans-serif}main{max-width:640px;margin:auto;padding:20px}header{border-bottom:1px solid #33414a;padding-bottom:16px;margin-bottom:20px}header b{font-size:23px;color:#75e0b0}header a{display:block;margin-top:8px}.back{display:block;padding:13px 16px;margin:12px 0;background:#34434e;color:#fff;text-decoration:none;border-radius:8px;text-align:center;font-weight:600}progress{width:100%;height:16px;accent-color:#75e0b0}.filecard{border-top:1px solid #34434e;padding:14px 0;overflow-wrap:anywhere}.download{display:block;background:#198655;color:#fff;text-decoration:none;padding:12px;border-radius:8px;text-align:center;font-weight:600}.remove{background:#34434e}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px monospace;line-height:1.6}h1{font-size:22px}h2{font-size:18px}p{line-height:1.5}section,.tile{display:block;background:#1c2630;border:1px solid #34434e;border-radius:12px;padding:18px;margin:12px 0}.tile{text-decoration:none;color:#edf5fa;font-size:18px;font-weight:600}.tile small{display:block;color:#aabac7;margin-top:6px;font-size:14px;font-weight:400}small{color:#75e0b0}a{color:#75e0b0}button,input{max-width:100%;padding:12px;margin:8px 0;border-radius:8px}button{background:#198655;color:white;border:0;width:100%;cursor:pointer}form{margin:8px 0}</style></head><body><main><header><b>T-Embedded CC1101</b></header><h1>)HTML")+htmlEscape(title)+"</h1>"+(title=="Uebersicht"?"":"<a class=\"back\" href=\"/\">&#8592; Zur&uuml;ck zum Hauptmen&uuml;</a>");
 }
 void sendPage(const String& body){
   web.sendHeader("Cache-Control","no-store");
@@ -154,15 +154,29 @@ void setupWeb() {
     if(!auth())return;
     String h=pageHead("LittleFS / Dateimanager");
     if(fsOK) {
-      h+="<p>LittleFS: "+String(LittleFS.usedBytes())+" / "+String(LittleFS.totalBytes())+" bytes</p><h2>Dateien</h2>";
+      const size_t total=LittleFS.totalBytes(), used=LittleFS.usedBytes();
+      unsigned percent=total?(unsigned)((uint64_t)used*100/total):0;
+      h+="<section><h2>Speicher</h2><p>Belegt: "+String(used/1024)+" KiB / "+String(total/1024)+" KiB</p><progress value='"+String(used)+"' max='"+String(total?total:1)+"'></progress><p>Frei: "+String((total>=used?total-used:0)/1024)+" KiB | "+String(percent)+" % belegt</p></section>";
+      h+="<section><h2>Gespeicherte Signale und Dateien</h2>";
       File dir=LittleFS.open("/signals");
-      File f=dir.openNextFile();
-      while(f) {
-        String n=f.name();
-        if(validName(n)) h+="<p>"+n+" ("+String(f.size())+" B) <a href='/download?name="+n+"'>Download</a> <form method='post' action='/delete?token="+token+"&name="+n+"'><button>Loeschen</button></form></p>";
-        f=dir.openNextFile();
-      }
-      h+="<form method='post' enctype='multipart/form-data' action='/upload?token="+token+"'><input type='file' name='file' required><button>Upload</button></form>";
+      unsigned count=0;
+      if(dir && dir.isDirectory()){
+        File f=dir.openNextFile();
+        while(f) {
+          String n=f.name();
+          int slash=n.lastIndexOf('/');
+          if(slash>=0)n=n.substring(slash+1);
+          if(!f.isDirectory() && validName(n)) {
+            ++count;
+            h+="<div class='filecard'><b>"+htmlEscape(n)+"</b><p>"+String(f.size())+" Bytes</p><a class='download' href='/download?name="+n+"' download>Download</a><form method='post' action='/delete?token="+token+"&amp;name="+n+"'><button class='remove'>Loeschen</button></form></div>";
+          }
+          f.close();
+          f=dir.openNextFile();
+        }
+        dir.close();
+        if(count==0)h+="<p>Noch keine Signaldateien vorhanden. Gespeicherte Aufzeichnungen erscheinen hier mit Download-Button.</p>";
+      }else h+="<p>Verzeichnis /signals nicht verfuegbar.</p>";
+      h+="</section><section><h2>Datei importieren</h2><form method='post' enctype='multipart/form-data' action='/upload?token="+token+"'><input type='file' name='file' required><button>Upload</button></form></section>";
     }else{
       h+="<section><p>LittleFS nicht bereit. Initialisierung loescht vorhandene LittleFS-Daten, nicht NVS oder Firmware.</p><form method='post' action='/fs/init?token="+token+"'><button>LittleFS initialisieren</button></form></section>";
     }
@@ -188,8 +202,8 @@ void setupWeb() {
     String n=web.arg("name");
     if(!fsOK||!validName(n)){web.send(400);return;}
     File f=LittleFS.open(filePath(n),"r");
-    if(!f){web.send(404);return;}
-    web.sendHeader("Content-Disposition","attachment; filename="+n);
+    if(!f||f.isDirectory()){web.send(404);return;}
+    web.sendHeader("Content-Disposition","attachment; filename=\""+n+"\"");
     web.streamFile(f,"application/octet-stream");
   });
   web.on("/delete",HTTP_POST,[]{
