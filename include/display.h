@@ -3,5 +3,6 @@ namespace Display {
 void begin();
 void render(const char* version,int page,int selected,int firstVisible,bool fsOK,int radioStatus,int settingsRow=0,bool editing=false,int scannerRow=0);
 void updateScanner();
+void updateSpectrum(int row);
 constexpr int MenuCount=8, VisibleRows=6;
 }
