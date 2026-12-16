@@ -8,7 +8,7 @@
 #include "board_pins.h"
 #include "web_admin.h"
 
-constexpr char VERSION[] = "0.1.0-alpha.7";
+constexpr char VERSION[] = "0.1.0-alpha.8";
 TFT_eSPI tft;
 RotaryEncoder encoder(ENC_A, ENC_B, RotaryEncoder::LatchMode::TWO03);
 SPIClass radioSPI(HSPI);
@@ -47,14 +47,9 @@ void render() {
     if(page==5) {
       tft.drawString(WebAdmin::isSetup()?"Setup: offener AP":"WLAN Client",8,84,2);
       tft.drawString(WebAdmin::network(),8,106,2);
-      if(!WebAdmin::isSetup()){
-        tft.drawString("Web-Passwort:",8,130,2);
-        tft.drawString(WebAdmin::adminPassword(),8,152,2);
-      } else {
-        tft.drawString("Ohne WLAN-Passwort",8,130,2);
-      }
+      tft.drawString(WebAdmin::isSetup()?"Ohne WLAN-Passwort":"WebIF ohne Login",8,130,2);
       tft.drawString(WebAdmin::address(),8,178,2);
-      tft.drawString(WebAdmin::isSetup()?"Browser: Setup":"Web-Login: admin",8,202,2);
+      tft.drawString(WebAdmin::isSetup()?"Browser: Setup":"Browser: WebIF",8,202,2);
     } else if(page==7) {
       tft.drawString("433.920 MHz",8,90,2);
       tft.drawString(radioStatus==0?"CC1101: OK":"CC1101: FEHLER",8,114,2);
