@@ -70,13 +70,13 @@ void render(const char* version,int page,int selected,int firstVisible,bool fsOK
     } else if(page==3) {
       updateSpectrum(scannerRow);
     } else if(page==5) {
-      drawUI(tft,WebAdmin::isSetup()?"Setup: offener AP":"WLAN Client",8,84,TFT_WHITE,bg);
-      drawUI(tft,WebAdmin::network(),8,106,TFT_WHITE,bg);
-      drawUI(tft,WebAdmin::isSetup()?"Ohne WLAN-Passwort":"WebIF ohne Login",8,130,TFT_WHITE,bg);
-      drawUI(tft,WebAdmin::address(),8,178,TFT_WHITE,bg);
-      drawUI(tft,WebAdmin::isSetup()?"Browser: Setup":"Browser: WebIF",8,202,TFT_WHITE,bg);
+      drawUI(tft,WebAdmin::isSetup()?"Setup: offener AP":"WLAN Client",8,84,TFT_WHITE,TFT_BLACK);
+      drawUI(tft,WebAdmin::network(),8,106,TFT_WHITE,TFT_BLACK);
+      drawUI(tft,WebAdmin::isSetup()?"Ohne WLAN-Passwort":"WebIF ohne Login",8,130,TFT_WHITE,TFT_BLACK);
+      drawUI(tft,WebAdmin::address(),8,178,TFT_WHITE,TFT_BLACK);
+      drawUI(tft,WebAdmin::isSetup()?"Browser: Setup":"Browser: WebIF",8,202,TFT_WHITE,TFT_BLACK);
     } else if(page==6) {
-      drawUI(tft,"Encoder RGB",8,84,TFT_WHITE,bg);
+      drawUI(tft,"Encoder RGB",8,84,TFT_WHITE,TFT_BLACK);
       String labels[3]={String("Farbe: ")+EncoderLED::name(),String("Helligkeit: ")+EncoderLED::brightness()+"%","Zurück"};
       for(int i=0;i<3;i++){
         int y=110+i*34;
