@@ -135,7 +135,7 @@ void updateScanner(){
   tft.setTextColor(TFT_LIGHTGREY,TFT_BLACK);
   drawUI(tft,String(Scanner::profile().startHz/1000000.0,3)+(Scanner::profile().count==1?" MHz":" - "+String(Scanner::profile().endHz/1000000.0,3)+" MHz"),8,80,TFT_LIGHTGREY,TFT_BLACK);
   tft.setTextColor(s.error?TFT_RED:TFT_GREEN,TFT_BLACK);
-  drawUI(tft,s.error?String("RF Fehler: ")+s.error:(s.running?"SCAN AKTIV":"Scan gestoppt"),8,98,s.error?TFT_RED:TFT_GREEN,TFT_BLACK);
+  drawUI(tft,s.error?String("RF Fehler: ")+s.error:(s.running?String("RX Signale: ")+s.events:String("Scan gestoppt")),8,98,s.error?TFT_RED:TFT_GREEN,TFT_BLACK);
   tft.setTextColor(TFT_WHITE,TFT_BLACK);
   drawUI(tft,s.valid?String(s.frequency/1000000.0,3)+" MHz":"--- MHz",8,116,TFT_WHITE,TFT_BLACK);
   drawUI(tft,s.valid?String(s.rssi,1)+" dBm":"--- dBm",8,134,TFT_WHITE,TFT_BLACK);
@@ -159,7 +159,7 @@ void updateSpectrum(int row){
   }
   spectrum.fillSprite(TFT_BLACK);
   spectrum.setTextColor(TFT_LIGHTGREY,TFT_BLACK);
-  drawUI(spectrum,s.error?String("RF Fehler: ")+s.error:(s.running?"RX aktiv":"Scan gestoppt"),4,0,TFT_LIGHTGREY,TFT_BLACK);
+  drawUI(spectrum,s.error?String("RF Fehler: ")+s.error:(s.running?String("RX Signale: ")+s.events:String("Scan gestoppt")),4,0,TFT_LIGHTGREY,TFT_BLACK);
   const auto& p=Scanner::profile();
   constexpr int x0=29,x1=164,y0=20,y1=98;
   for(int db=-120;db<=-20;db+=20){
