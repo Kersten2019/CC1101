@@ -1,6 +1,7 @@
 #include "radio.h"
 #include "board_pins.h"
 #include "logger.h"
+#include "rf_settings.h"
 #include <Arduino.h>
 #include <SPI.h>
 #include <RadioLib.h>
@@ -8,7 +9,8 @@
 namespace Radio {
 namespace {
 SPIClass radioSPI(HSPI);
-CC1101 device = new Module(RF_CS, RF_GDO0, RADIOLIB_NC, RF_GDO2, radioSPI);
+Module* module = new Module(RF_CS, RF_GDO0, RADIOLIB_NC, RF_GDO2, radioSPI);
+CC1101 device = module;
 int initStatus=-1;
 }
 int begin(){
@@ -25,18 +27,32 @@ int prepareScan(){
   if(initStatus)return initStatus;
   int rc=device.standby();
   if(rc)return rc;
-  return device.setRxBandwidth(58.0f);
+  rc=device.setRxBandwidth(RFSettings::bandwidth());if(rc)return rc;
+  rc=device.setOOK(RFSettings::ook());if(rc)return rc;
+  rc=module->SPIsetRegValue(0x1B,RFSettings::lnaBits()|RFSettings::dvgaBits(),7,3);if(rc)return rc;
+  rc=module->SPIsetRegValue(0x1D,0,3,2);if(rc)return rc;
+  char buf[128];
+  snprintf(buf,sizeof(buf),"RF RX: BW=%.0f kHz, %s; AGCCTRL2=%02X AGCCTRL1=%02X AGCCTRL0=%02X MDMCFG4=%02X; hold=%u",
+    RFSettings::bandwidth(),RFSettings::ook()?"OOK":"2-FSK",module->SPIreadRegister(0x1B),module->SPIreadRegister(0x1C),module->SPIreadRegister(0x1D),module->SPIreadRegister(0x10),RFSettings::agcBits());
+  Logger::write("INFO",buf);
+  return 0;
 }
 int tuneScan(uint32_t hz){
   int rc=device.setFrequency(hz/1000000.0f);
   if(rc)return rc;
+  rc=module->SPIsetRegValue(0x1D,0,3,2);if(rc)return rc;
   return device.receiveDirectAsync();
 }
-float scanRSSI(){return device.getRSSI();}
+float scanRSSI(){
+  float r=device.getRSSI();
+  if(RFSettings::agcBits())module->SPIsetRegValue(0x1D,RFSettings::agcBits(),3,2);
+  return r;
+}
 int stopScan(){
   if(initStatus)return initStatus;
   int rc=device.standby();
   if(rc)return rc;
+  rc=module->SPIsetRegValue(0x1D,0,3,2);if(rc)return rc;
   rc=device.setFrequency(DefaultFrequencyMHz);
   if(rc)return rc;
   rc=device.setRxBandwidth(135.0f);
