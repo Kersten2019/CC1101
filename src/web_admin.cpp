@@ -1,4 +1,5 @@
 #include "web_admin.h"
+#include "build_info.h"
 #include <Preferences.h>
 #include <DNSServer.h>
 #include <ESPmDNS.h>
@@ -91,11 +92,11 @@ void setupPortal(bool scan=false){
 }
 String pageHead(const String& title){
   return String(R"HTML(<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>T-Embedded CC1101</title><style>
-:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#11171d;color:#e5edf3;font:16px system-ui,sans-serif}main{max-width:640px;margin:auto;padding:20px}header{border-bottom:1px solid #33414a;padding-bottom:16px;margin-bottom:20px}header b{font-size:23px;color:#75e0b0}header a{display:block;margin-top:8px}h1{font-size:22px}h2{font-size:18px}p{line-height:1.5}section,.tile{display:block;background:#1c2630;border:1px solid #34434e;border-radius:12px;padding:18px;margin:12px 0}.tile{text-decoration:none;color:#edf5fa;font-size:18px;font-weight:600}.tile small{display:block;color:#aabac7;margin-top:6px;font-size:14px;font-weight:400}small{color:#75e0b0}a{color:#75e0b0}button,input{max-width:100%;padding:12px;margin:8px 0;border-radius:8px}button{background:#198655;color:white;border:0;width:100%;cursor:pointer}form{margin:8px 0}</style></head><body><main><header><b>T-Embedded CC1101</b><a href="/">Hauptmenue</a></header><h1>)HTML")+htmlEscape(title)+"</h1>";
+:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#11171d;color:#e5edf3;font:16px system-ui,sans-serif}main{max-width:640px;margin:auto;padding:20px}header{border-bottom:1px solid #33414a;padding-bottom:16px;margin-bottom:20px}header b{font-size:23px;color:#75e0b0}header a{display:block;margin-top:8px}.back{display:block;padding:13px 16px;margin:12px 0;background:#34434e;color:#fff;text-decoration:none;border-radius:8px;text-align:center;font-weight:600}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px monospace;line-height:1.6}h1{font-size:22px}h2{font-size:18px}p{line-height:1.5}section,.tile{display:block;background:#1c2630;border:1px solid #34434e;border-radius:12px;padding:18px;margin:12px 0}.tile{text-decoration:none;color:#edf5fa;font-size:18px;font-weight:600}.tile small{display:block;color:#aabac7;margin-top:6px;font-size:14px;font-weight:400}small{color:#75e0b0}a{color:#75e0b0}button,input{max-width:100%;padding:12px;margin:8px 0;border-radius:8px}button{background:#198655;color:white;border:0;width:100%;cursor:pointer}form{margin:8px 0}</style></head><body><main><header><b>T-Embedded CC1101</b></header><h1>)HTML")+htmlEscape(title)+"</h1>"+(title=="Uebersicht"?"":"<a class=\"back\" href=\"/\">&#8592; Zur&uuml;ck zum Hauptmen&uuml;</a>");
 }
 void sendPage(const String& body){
   web.sendHeader("Cache-Control","no-store");
-  web.send(200,"text/html",body+"</main></body></html>");
+  web.send(200,"text/html",body+(web.uri()=="/"?"":"<a class=\"back\" href=\"/\">&#8592; Zur&uuml;ck zum Hauptmen&uuml;</a>")+"</main></body></html>");
 }
 void setupWeb() {
   web.on("/wifi/scan",HTTP_POST,[]{
@@ -146,6 +147,7 @@ void setupWeb() {
     if(!auth())return;
     String h=pageHead("Systeminformationen");
     h+="<section><p>SSID: "+htmlEscape(savedSSID)+"</p><p>IP: "+WiFi.localIP().toString()+"</p><p>RSSI: "+String(WiFi.RSSI())+" dBm</p><p>CC1101: "+String(radioStatus)+"</p><p>Freier Heap: "+String(ESP.getFreeHeap())+" Bytes</p><p>LittleFS: "+String(fsOK?"OK":"Nicht bereit")+"</p></section>";
+    h+="<section><h2>Firmware / Build</h2><pre>"+htmlEscape(BuildInfo::report(VERSION.c_str()))+"</pre></section>";
     sendPage(h);
   });
   web.on("/files",HTTP_GET,[]{
@@ -198,7 +200,8 @@ void setupWeb() {
   });
   web.on("/upload",HTTP_POST,[]{
     if(!allowed()){web.send(403);return;}
-    web.send(uploadOK?200:400,"text/plain",uploadOK?"Saved":"Upload failed");
+    String h=pageHead(uploadOK?"Datei gespeichert":"Upload fehlgeschlagen");
+    h+="<a class=\"back\" href=\"/files\">Zum Dateimanager</a>";sendPage(h);
   },[]{
     HTTPUpload &u=web.upload();
     if(u.status==UPLOAD_FILE_START) {
@@ -217,7 +220,8 @@ void setupWeb() {
   });
   web.on("/ota",HTTP_POST,[]{
     if(!allowed()){web.send(403);return;}
-    web.send(otaOK?200:400,"text/plain",otaOK?"Update OK. Rebooting.":"Update failed");
+    String h=pageHead(otaOK?"Update erfolgreich":"Update fehlgeschlagen");
+    h+=otaOK?"<section>Das Geraet startet neu.</section>":"<a class=\"back\" href=\"/ota\">Zur OTA-Seite</a>";sendPage(h);
     if(otaOK)rebootAt=millis()+1500;
   },[]{
     HTTPUpload &u=web.upload();
