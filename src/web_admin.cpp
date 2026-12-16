@@ -10,7 +10,7 @@
 
 namespace WebAdmin {
 WebServer web(80);
-String secret, token, ssid;
+String token, ssid;
 Preferences prefs;
 DNSServer dns;
 bool setupMode=false, prefsOK=false;
@@ -31,12 +31,10 @@ String randomHex() {
 }
 bool auth() {
   if(setupMode){web.send(403,"text/plain","Setup only");return false;}
-  if(web.authenticate("admin",secret.c_str())) return true;
-  web.requestAuthentication();
-  return false;
+  return true;
 }
 bool allowed() {
-  return !setupMode && web.authenticate("admin",secret.c_str()) && web.hasArg("token") && web.arg("token")==token;
+  return !setupMode && web.hasArg("token") && web.arg("token")==token;
 }
 bool validName(const String& n) {
   if(!n.length() || n.length()>48 || n=="." || n=="..") return false;
@@ -196,16 +194,13 @@ void setupWeb() {
 
 void begin(bool storageReady,int radioResult,const char* version) {
   fsOK=storageReady;radioStatus=radioResult;VERSION=version;
-  secret=randomHex();token=randomHex();
+  token=randomHex();
   ssid="CC1101-Setup-"+String((uint32_t)ESP.getEfuseMac(),HEX).substring(0,6);
   prefsOK=prefs.begin("rfstudio",false);
   if(prefsOK){
     String credentials=prefs.isKey("wifi")?prefs.getString("wifi",""):String();
     int split=credentials.indexOf('\n');
     if(split>0){savedSSID=credentials.substring(0,split);savedPassword=credentials.substring(split+1);}
-    String admin=prefs.isKey("admin")?prefs.getString("admin",""):String();
-    if(admin.length()>=16)secret=admin;
-    else prefs.putString("admin",secret);
   }
   WiFi.persistent(false);
   WiFi.mode(WIFI_STA);
@@ -233,5 +228,4 @@ bool connected(){return WiFi.status()==WL_CONNECTED;}
 bool ready(){return wifiOK;}
 String network(){return setupMode?ssid:savedSSID;}
 String address(){return (setupMode?WiFi.softAPIP():WiFi.localIP()).toString();}
-String adminPassword(){return setupMode?String():secret;}
 }
