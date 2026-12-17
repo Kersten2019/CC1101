@@ -6,6 +6,7 @@
 #include <Arduino.h>
 #include <Preferences.h>
 #include <esp_heap_caps.h>
+#include <esp_timer.h>
 namespace Scanner {
 namespace {
 State s;
@@ -18,7 +19,10 @@ float eventPeak=-200;
 uint32_t captureStart=0,lastSampleUs=0,maxGapUs=0,maxRevisitUs=0,totalSamples=0;
 uint32_t lastBinUs[Count]={};bool seenBin[Count]={};bool haveSample=false;
 TaskHandle_t worker=nullptr;
-void workerLoop(void*){for(;;){tick();vTaskDelay(1);}}
+esp_timer_handle_t wakeTimer=nullptr;
+// Timer callback only wakes the worker; all SPI and state access stays in task context.
+void wakeWorker(void*){if(worker)xTaskNotifyGive(worker);}
+void workerLoop(void*){for(;;){ulTaskNotifyTake(pdTRUE,portMAX_DELAY);tick();}}
 void finishEvent(bool stopped=false){
   if(!activeEvent)return;
   Logger::write("INFO",String("Signal #")+s.events+": "+String(eventHz/1000000.0,3)+" MHz, peak="+String(eventPeak,1)+" dBm, beobachtet="+String(eventLast-eventStart)+" ms"+(stopped?" (Stop)":""));
@@ -29,8 +33,6 @@ void observe(float r,uint32_t hz){
   if(haveSample){uint32_t gap=us-lastSampleUs;if(gap>maxGapUs)maxGapUs=gap;}
   lastSampleUs=us;haveSample=true;++totalSamples;
   s.samples=totalSamples;s.maxGapUs=maxGapUs;
-  const uint32_t elapsed=us-captureStart;
-  if(elapsed>=100000)s.rate=(uint64_t)totalSamples*1000000ULL/elapsed;
   const auto p=profile();unsigned bin=(hz-p.startHz+StepHz-1)/StepHz;
   if(bin<Count){if(seenBin[bin]){uint32_t gap=us-lastBinUs[bin];if(gap>maxRevisitUs)maxRevisitUs=gap;}lastBinUs[bin]=us;seenBin[bin]=true;}
   if(capture){
@@ -58,7 +60,7 @@ unsigned profileIndex=0;
 Preferences prefs;
 bool prefsOK=false;
 unsigned index=0, readings=0;
-uint32_t due=0;
+uint32_t dueUs=0;
 float localPeak=-200;
 constexpr uint32_t LogIntervalMs=5000;
 uint32_t lastLog=0, windowFrequency=0;
@@ -88,7 +90,7 @@ bool tune(){
   int rc=Radio::tuneScan(frequency(index));
   if(rc){fail(rc);return false;}
   readings=0;localPeak=-200;
-  due=millis()+SettleMs;
+  dueUs=micros()+SettleMs*1000UL;
   return true;
 }
 }
@@ -105,7 +107,19 @@ void begin(){
   s.frequency=profile().startHz;
   Logger::write("INFO",String("Scanner Profil: ")+profile().name);
   if(xTaskCreatePinnedToCore(workerLoop,"rf-rx",6144,nullptr,3,&worker,1)!=pdPASS){worker=nullptr;Logger::write("ERROR","RF Task konnte nicht starten");}
-  else Logger::write("INFO","RF Task gestartet, Core 1, Prioritaet 3");
+  else {
+    esp_timer_create_args_t args{};
+    args.callback=&wakeWorker;
+    args.dispatch_method=ESP_TIMER_TASK;
+    args.name="rf-wake";
+    esp_err_t rc=esp_timer_create(&args,&wakeTimer);
+    if(rc==ESP_OK)rc=esp_timer_start_periodic(wakeTimer,1000);
+    if(rc!=ESP_OK){
+      if(wakeTimer){esp_timer_delete(wakeTimer);wakeTimer=nullptr;}
+      vTaskDelete(worker);worker=nullptr;
+      Logger::write("ERROR","RF Timer konnte nicht starten: "+String((int)rc));
+    }else Logger::write("INFO","RF Task gestartet, Core 1, Prioritaet 3; esp_timer 1000 us");
+  }
 }
 void nextProfile(){Sync::Guard lock(Sync::scan);
   if(s.running)stop();
@@ -117,7 +131,10 @@ void nextProfile(){Sync::Guard lock(Sync::scan);
     Logger::write("WARN","Scanner Profil nicht gespeichert");
   Logger::write("INFO",String("Scanner Profil: ")+profile().name);
 }
-State state(){Sync::Guard lock(Sync::scan);return s;}
+State state(){Sync::Guard lock(Sync::scan);State result=s;
+  if(haveSample&&totalSamples&&s.samples){const uint32_t elapsed=lastSampleUs-captureStart;if(elapsed)result.rate=(uint64_t)totalSamples*1000000ULL/elapsed;}
+  return result;
+}
 void resetPeak(){Sync::Guard lock(Sync::scan);s.peakValid=false;s.peakFrequency=0;s.peak=0;for(unsigned i=0;i<Count;i++)validPeaks[i]=false;resetLogWindow();if(s.running)Logger::write("INFO","Scanner Peak Reset");}
 void start(){Sync::Guard lock(Sync::scan);
   if(!worker){Logger::write("ERROR","RF Task nicht bereit");return;}
@@ -141,16 +158,24 @@ void stop(){Sync::Guard lock(Sync::scan);
   s.error=Radio::stopScan();
   Logger::write(s.error?"ERROR":"INFO","Scanner gestoppt, RF="+String(s.error));
   Logger::write("INFO",String("RF Puffer: ")+captureCount+" Werte, ueberschrieben="+captureLost+"; max. RX Messluecke="+String(maxGapUs/1000.0,1)+" ms"+"; max. Frequenz-Wiederkehr="+String(maxRevisitUs/1000.0,1)+" ms; Samples="+String(totalSamples));
+  Logger::write("INFO",String("RF Timing: Rate=")+state().rate+"/s; verpasste Intervalle="+String(s.missedIntervals));
 }
 void tick(){Sync::Guard lock(Sync::scan);
-  if(!s.running || (int32_t)(millis()-due)<0)return;
+  const uint32_t nowUs=micros();
+  if(!s.running || (int32_t)(nowUs-dueUs)<0)return;
+  // Absolute deadlines avoid accumulating SPI execution time into each period.
+  const uint32_t period=sampleMs*1000UL;
   float r=Radio::scanRSSI();
+  const uint32_t readUs=micros();
+  const uint32_t skipped=(readUs-dueUs)/period;
+  s.missedIntervals+=skipped;
+  dueUs+=(skipped+1)*period;
   const uint32_t hz=frequency(index);
   observe(r,hz);
   if(!s.peakValid||r>s.peak){s.peakValid=true;s.peak=r;s.peakFrequency=hz;}
   if(!validPeaks[index]||r>peakBins[index]){peakBins[index]=r;validPeaks[index]=true;}
   if(r>localPeak)localPeak=r;
-  if(++readings<3){due=millis()+sampleMs;return;}
+  if(++readings<3)return;
   s.frequency=frequency(index);s.rssi=localPeak;s.valid=true;
   bins[index]=localPeak;validBins[index]=true;
   if(!validPeaks[index]||localPeak>peakBins[index]){peakBins[index]=localPeak;validPeaks[index]=true;}
@@ -161,7 +186,7 @@ void tick(){Sync::Guard lock(Sync::scan);
   ++windowSamples;
   if(++index==profile().count){index=0;if(profile().count>1)s.sweeps++;}
   if(millis()-lastLog>=LogIntervalMs)logWindow("Scan");
-  if(profile().count==1){readings=0;localPeak=-200;due=millis()+sampleMs;}
+  if(profile().count==1){readings=0;localPeak=-200;}
   else tune();
 }
 unsigned measurementCount(){Sync::Guard lock(Sync::scan);return captureCount;}
