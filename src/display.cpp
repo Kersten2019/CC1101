@@ -37,7 +37,7 @@ void pushChanged(TFT_eSprite& sprite,int y,int h){
     }
     if(previous)memcpy(previous+row*width,src,bytes);
     // Allow RF worker to run between physical transfers.
-    if(Scanner::state().running)delay(1);
+    if(!full && Scanner::state().running)delay(1);
   }
   previousY=y;previousH=h;
 }
