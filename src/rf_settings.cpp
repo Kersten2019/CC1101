@@ -53,17 +53,19 @@ String value(int row){
 }
 void change(int row,int delta){
  if(!delta)return;
+ // Hardware reports negative steps clockwise. Normalize editing here.
+ const int clockwise=-delta;
  switch(row){
- case 0:preset(wrap(c.preset,delta,4));break;
- case 1:c.bw=wrap(c.bw,delta,4);c.preset=3;break;
- case 2:c.lna=wrap(c.lna,delta,4);c.preset=3;break;
- case 3:c.dvga=wrap(c.dvga,delta,4);c.preset=3;break;
- case 4:c.agc=wrap(c.agc,delta,3);c.preset=3;break;
- case 5:c.mod=wrap(c.mod,delta,2);c.preset=3;break;
- case 6:c.freq=constrain((int)c.freq+delta,0,348);break;
- case 7:trigger=constrain((int)trigger+delta,-110,-20);break;
- case 8:intervalIndex=wrap(intervalIndex,-delta,5);break;
- case 9:displayIndex=wrap(displayIndex,delta,5);break;
+ case 0:preset(wrap(c.preset,clockwise,4));break;
+ case 1:c.bw=wrap(c.bw,clockwise,4);c.preset=3;break;
+ case 2:c.lna=wrap(c.lna,-clockwise,4);c.preset=3;break;
+ case 3:c.dvga=wrap(c.dvga,-clockwise,4);c.preset=3;break;
+ case 4:c.agc=wrap(c.agc,clockwise,3);c.preset=3;break;
+ case 5:c.mod=wrap(c.mod,clockwise,2);c.preset=3;break;
+ case 6:c.freq=constrain((int)c.freq+clockwise,0,348);break;
+ case 7:trigger=constrain((int)trigger+clockwise,-110,-20);break;
+ case 8:intervalIndex=wrap(intervalIndex,clockwise,5);break;
+ case 9:displayIndex=wrap(displayIndex,clockwise,5);break;
  }
 }
 void save(){
