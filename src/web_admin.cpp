@@ -234,7 +234,7 @@ form.addEventListener('submit',function(e){
     String h=pageHead("Systeminformationen");
     h+="<section><p>SSID: "+htmlEscape(savedSSID)+"</p><p>IP: "+WiFi.localIP().toString()+"</p><p>RSSI: "+String(WiFi.RSSI())+" dBm</p><p>CC1101: "+String(radioStatus)+"</p><p>Freier Heap: "+String(ESP.getFreeHeap())+" Bytes</p><p>LittleFS: "+String(fsOK?"OK":"Nicht bereit")+"</p></section>";
     const auto rx=Scanner::state();
-    h+="<section><h2>RF Messstatistik</h2><p>Messrate: "+String(rx.rate)+"/s</p><p>Messwerte: "+String(rx.samples)+"</p><p>Max. Messlücke: "+String(rx.maxGapUs/1000.0,2)+" ms</p></section>";
+    h+="<section><h2>RF Messstatistik</h2><p>Messrate: "+String(rx.rate)+"/s</p><p>Messwerte: "+String(rx.samples)+"</p><p>Max. Messlücke: "+String(rx.maxGapUs/1000.0,2)+" ms</p><p>Verpasste Intervalle: "+String(rx.missedIntervals)+"</p></section>";
     h+="<section><h2>Firmware / Build</h2><pre>"+htmlEscape(BuildInfo::report(VERSION.c_str()))+"</pre></section>";
     h+="<section><form method='post' action='/restart?token="+token+"'><button class='remove'>ESP neu starten</button></form></section>";
     sendPage(h);
