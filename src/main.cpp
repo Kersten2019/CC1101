@@ -12,7 +12,7 @@
 #include "scanner.h"
 #include "encoder_led.h"
 
-constexpr char VERSION[] = "0.3.0-alpha.9";
+constexpr char VERSION[] = "0.3.0-alpha.10";
 RotaryEncoder encoder(ENC_A, ENC_B, RotaryEncoder::LatchMode::TWO03);
 bool fsOK=false;
 int radioStatus=-1, page=-1, selected=0, firstVisible=0;
