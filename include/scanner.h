@@ -12,7 +12,7 @@ struct State {
   bool running=false, valid=false, peakValid=false;
   uint32_t frequency=StartHz, peakFrequency=0, sweeps=0;
   float rssi=0, peak=0;
-  uint32_t events=0, samples=0, rate=0, maxGapUs=0;
+  uint32_t events=0, samples=0, rate=0, maxGapUs=0, missedIntervals=0;
   int error=0;
 };
 State state();
