@@ -10,9 +10,10 @@
 #include "radio.h"
 #include "rf_settings.h"
 #include "scanner.h"
+#include "sniffer.h"
 #include "encoder_led.h"
 
-constexpr char VERSION[] = "0.3.0-alpha.13";
+constexpr char VERSION[] = "0.4.0-alpha.1";
 RotaryEncoder encoder(ENC_A, ENC_B, RotaryEncoder::LatchMode::TWO03);
 bool fsOK=false;
 int radioStatus=-1, page=-1, selected=0, firstVisible=0;
@@ -62,6 +63,8 @@ void loop() {
       if(profileDraft>=0)profileDraft=((profileDraft-(int)delta)%4+4)%4;
       else scannerRow=constrain(scannerRow+(int)delta,0,3);
       render();
+    }else if(page==2){
+      scannerRow=constrain(scannerRow+(int)delta,0,1);render();
     }else if(page==Display::RFPage){
       if(settingsEditing)RFSettings::change(settingsRow,(int)delta);
       else settingsRow=constrain(settingsRow+(int)delta,0,RFSettings::Rows-1);
@@ -93,6 +96,9 @@ void loop() {
           else {Scanner::selectProfile(profileDraft);profileDraft=-1;}
         }
         else {Scanner::stop();profileDraft=-1;page=-1;}
+      }else if(page==2){
+        if(scannerRow==0){if(Sniffer::state().running)Sniffer::stop();else Sniffer::start();}
+        else {Sniffer::stop();page=-1;}
       }else if(page==Display::RFPage){
         if(settingsEditing){settingsEditing=false;RFSettings::save();}
         else if(settingsRow==RFSettings::Rows-1){page=6;settingsRow=1;}
@@ -110,11 +116,12 @@ void loop() {
       }else{
         page=page==-1?selected:-1;
         if(page==6||page==7||page==Display::RFPage){settingsRow=0;settingsEditing=false;}
-        if((page==1||page==3)){scannerRow=0;profileDraft=-1;}
+        if(page==1||page==2||page==3){scannerRow=0;profileDraft=-1;}
       }
       render();
     }
   }
+  Sniffer::tick();
   Logger::flushSerial();
   static uint32_t lastScanPaint=0;
   const uint32_t paintInterval=RFSettings::displayInterval();
@@ -122,6 +129,7 @@ void loop() {
     lastScanPaint=millis();
     if(page==3)Display::updateSpectrum(scannerRow,profileDraft);else Display::updateScanner();
   }
+  if(page==2 && paintInterval && millis()-lastScanPaint>=paintInterval){lastScanPaint=millis();render();}
   EncoderLED::tick();
   WebAdmin::tick();
   static bool previousSetup=WebAdmin::isSetup(), previousConnected=WebAdmin::connected();
