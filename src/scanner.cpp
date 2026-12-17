@@ -121,9 +121,12 @@ void begin(){
     }else Logger::write("INFO","RF Task gestartet, Core 1, Prioritaet 3; esp_timer 1000 us");
   }
 }
-void nextProfile(){Sync::Guard lock(Sync::scan);
+unsigned selectedProfile(){Sync::Guard lock(Sync::scan);return profileIndex;}
+const char* profileName(unsigned selection){return profiles[selection%4].name;}
+void selectProfile(unsigned selection){Sync::Guard lock(Sync::scan);
+  if(selection>=4||selection==profileIndex)return;
   if(s.running)stop();
-  profileIndex=(profileIndex+1)%4;
+  profileIndex=selection;
   s=State{};s.frequency=profile().startHz;
   resetPeak();
   for(unsigned i=0;i<Count;i++)validBins[i]=false;
