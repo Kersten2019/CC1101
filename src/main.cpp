@@ -12,7 +12,7 @@
 #include "scanner.h"
 #include "encoder_led.h"
 
-constexpr char VERSION[] = "0.3.0-alpha.7";
+constexpr char VERSION[] = "0.3.0-alpha.8";
 RotaryEncoder encoder(ENC_A, ENC_B, RotaryEncoder::LatchMode::TWO03);
 bool fsOK=false;
 int radioStatus=-1, page=-1, selected=0, firstVisible=0;
@@ -112,7 +112,8 @@ void loop() {
   }
   Logger::flushSerial();
   static uint32_t lastScanPaint=0;
-  if((page==1||page==3) && millis()-lastScanPaint>=250){
+  const uint32_t paintInterval=RFSettings::displayInterval();
+  if((page==1||page==3) && paintInterval && millis()-lastScanPaint>=paintInterval){
     lastScanPaint=millis();
     if(page==3)Display::updateSpectrum(scannerRow);else Display::updateScanner();
   }
