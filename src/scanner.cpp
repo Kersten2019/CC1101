@@ -1,6 +1,7 @@
 #include "scanner.h"
 #include "radio.h"
 #include "logger.h"
+#include "sync.h"
 #include "rf_settings.h"
 #include <Arduino.h>
 #include <Preferences.h>
@@ -14,7 +15,10 @@ unsigned captureNext=0,captureCount=0,captureLost=0;
 bool activeEvent=false;
 uint32_t eventStart=0,eventLast=0,eventHz=0;
 float eventPeak=-200;
-uint32_t captureStart=0,lastSampleUs=0,maxGapUs=0;bool haveSample=false;
+uint32_t captureStart=0,lastSampleUs=0,maxGapUs=0,maxRevisitUs=0,totalSamples=0;
+uint32_t lastBinUs[Count]={};bool seenBin[Count]={};bool haveSample=false;
+TaskHandle_t worker=nullptr;
+void workerLoop(void*){for(;;){tick();vTaskDelay(1);}}
 void finishEvent(bool stopped=false){
   if(!activeEvent)return;
   Logger::write("INFO",String("Signal #")+s.events+": "+String(eventHz/1000000.0,3)+" MHz, peak="+String(eventPeak,1)+" dBm, beobachtet="+String(eventLast-eventStart)+" ms"+(stopped?" (Stop)":""));
@@ -22,8 +26,10 @@ void finishEvent(bool stopped=false){
 }
 void observe(float r,uint32_t hz){
   const uint32_t now=millis(), us=micros();
-  if(haveSample&&profile().count==1){uint32_t gap=us-lastSampleUs;if(gap>maxGapUs)maxGapUs=gap;}
-  lastSampleUs=us;haveSample=true;
+  if(haveSample){uint32_t gap=us-lastSampleUs;if(gap>maxGapUs)maxGapUs=gap;}
+  lastSampleUs=us;haveSample=true;++totalSamples;
+  const auto p=profile();unsigned bin=(hz-p.startHz+StepHz-1)/StepHz;
+  if(bin<Count){if(seenBin[bin]){uint32_t gap=us-lastBinUs[bin];if(gap>maxRevisitUs)maxRevisitUs=gap;}lastBinUs[bin]=us;seenBin[bin]=true;}
   if(capture){
     capture[captureNext]={us-captureStart,hz,r};
     captureNext=(captureNext+1)%Capacity;
@@ -65,7 +71,8 @@ float bins[Count];
 bool validBins[Count]={};
 float peakBins[Count];
 bool validPeaks[Count]={};
-constexpr uint32_t SettleMs=8, SampleMs=3;
+constexpr uint32_t SettleMs=8;
+uint32_t sampleMs=3;
 
 void fail(int error){
   finishEvent(true);
@@ -82,7 +89,7 @@ bool tune(){
   return true;
 }
 }
-const Profile& profile(){profiles[3].startHz=profiles[3].endHz=RFSettings::fixedHz();return profiles[profileIndex];}
+Profile profile(){Sync::Guard lock(Sync::scan);Profile p=profiles[profileIndex];if(profileIndex==3)p.startHz=p.endHz=RFSettings::fixedHz();return p;}
 uint32_t frequency(unsigned i){
   uint32_t f=profile().startHz+i*StepHz;
   return f>profile().endHz?profile().endHz:f;
@@ -94,8 +101,10 @@ void begin(){
   if(prefsOK)profileIndex=prefs.getUChar("profile",0)%4;
   s.frequency=profile().startHz;
   Logger::write("INFO",String("Scanner Profil: ")+profile().name);
+  if(xTaskCreatePinnedToCore(workerLoop,"rf-rx",6144,nullptr,3,&worker,1)!=pdPASS){worker=nullptr;Logger::write("ERROR","RF Task konnte nicht starten");}
+  else Logger::write("INFO","RF Task gestartet, Core 1, Prioritaet 3");
 }
-void nextProfile(){
+void nextProfile(){Sync::Guard lock(Sync::scan);
   if(s.running)stop();
   profileIndex=(profileIndex+1)%4;
   s=State{};s.frequency=profile().startHz;
@@ -105,34 +114,37 @@ void nextProfile(){
     Logger::write("WARN","Scanner Profil nicht gespeichert");
   Logger::write("INFO",String("Scanner Profil: ")+profile().name);
 }
-const State& state(){return s;}
-void resetPeak(){s.peakValid=false;s.peakFrequency=0;s.peak=0;for(unsigned i=0;i<Count;i++)validPeaks[i]=false;resetLogWindow();if(s.running)Logger::write("INFO","Scanner Peak Reset");}
-void start(){
+State state(){Sync::Guard lock(Sync::scan);return s;}
+void resetPeak(){Sync::Guard lock(Sync::scan);s.peakValid=false;s.peakFrequency=0;s.peak=0;for(unsigned i=0;i<Count;i++)validPeaks[i]=false;resetLogWindow();if(s.running)Logger::write("INFO","Scanner Peak Reset");}
+void start(){Sync::Guard lock(Sync::scan);
+  if(!worker){Logger::write("ERROR","RF Task nicht bereit");return;}
   if(s.running)return;
   captureNext=captureCount=captureLost=0;activeEvent=false;
-  captureStart=micros();lastSampleUs=maxGapUs=0;haveSample=false;
+  captureStart=micros();lastSampleUs=maxGapUs=maxRevisitUs=totalSamples=0;haveSample=false;
+  for(unsigned i=0;i<Count;i++)seenBin[i]=false;
+  sampleMs=RFSettings::sampleInterval();
   s=State{};s.frequency=profile().startHz;index=0;resetPeak();
   for(unsigned i=0;i<Count;i++)validBins[i]=false;
   int rc=Radio::prepareScan();
   if(rc){fail(rc);return;}
   s.running=true;
-  if(tune()){resetLogWindow();Logger::write("INFO",String("Scanner gestartet: ")+profile().name+" "+String(profile().startHz/1000000.0,3)+"-"+String(profile().endHz/1000000.0,3)+" MHz, RX");}
+  if(tune()){resetLogWindow();Logger::write("INFO",String("Scanner gestartet: ")+profile().name+" "+String(profile().startHz/1000000.0,3)+"-"+String(profile().endHz/1000000.0,3)+" MHz, RX; Abtastung="+String(sampleMs)+" ms");}
 }
-void stop(){
+void stop(){Sync::Guard lock(Sync::scan);
   if(!s.running)return;
   finishEvent(true);
   logWindow("Stop");
   s.running=false;
   s.error=Radio::stopScan();
   Logger::write(s.error?"ERROR":"INFO","Scanner gestoppt, RF="+String(s.error));
-  Logger::write("INFO",String("RF Puffer: ")+captureCount+" Werte, ueberschrieben="+captureLost+"; max. RX Messluecke="+String(maxGapUs/1000.0,1)+" ms"+(profile().count==1?"":" (nur Fest erfasst)"));
+  Logger::write("INFO",String("RF Puffer: ")+captureCount+" Werte, ueberschrieben="+captureLost+"; max. RX Messluecke="+String(maxGapUs/1000.0,1)+" ms"+"; max. Frequenz-Wiederkehr="+String(maxRevisitUs/1000.0,1)+" ms; Samples="+String(totalSamples));
 }
-void tick(){
+void tick(){Sync::Guard lock(Sync::scan);
   if(!s.running || (int32_t)(millis()-due)<0)return;
   float r=Radio::scanRSSI();
   observe(r,frequency(index));
   if(r>localPeak)localPeak=r;
-  if(++readings<3){due=millis()+SampleMs;return;}
+  if(++readings<3){due=millis()+sampleMs;return;}
   s.frequency=frequency(index);s.rssi=localPeak;s.valid=true;
   bins[index]=localPeak;validBins[index]=true;
   if(!validPeaks[index]||localPeak>peakBins[index]){peakBins[index]=localPeak;validPeaks[index]=true;}
@@ -143,20 +155,20 @@ void tick(){
   ++windowSamples;
   if(++index==profile().count){index=0;if(profile().count>1)s.sweeps++;}
   if(millis()-lastLog>=LogIntervalMs)logWindow("Scan");
-  if(profile().count==1){readings=0;localPeak=-200;due=millis()+SampleMs;}
+  if(profile().count==1){readings=0;localPeak=-200;due=millis()+sampleMs;}
   else tune();
 }
-unsigned measurementCount(){return captureCount;}
-unsigned overwritten(){return captureLost;}
-bool measurement(unsigned i,Measurement& out){
+unsigned measurementCount(){Sync::Guard lock(Sync::scan);return captureCount;}
+unsigned overwritten(){Sync::Guard lock(Sync::scan);return captureLost;}
+bool measurement(unsigned i,Measurement& out){Sync::Guard lock(Sync::scan);
   if(!capture||i>=captureCount)return false;
   out=capture[(captureNext+Capacity-captureCount+i)%Capacity];return true;
 }
-bool sample(unsigned i,float& value){
+bool sample(unsigned i,float& value){Sync::Guard lock(Sync::scan);
   if(i>=profile().count||!validBins[i])return false;
   value=bins[i];return true;
 }
-bool peakSample(unsigned i,float& value){
+bool peakSample(unsigned i,float& value){Sync::Guard lock(Sync::scan);
   if(i>=profile().count||!validPeaks[i])return false;
   value=peakBins[i];return true;
 }
