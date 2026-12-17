@@ -12,17 +12,18 @@
 #include "scanner.h"
 #include "encoder_led.h"
 
-constexpr char VERSION[] = "0.3.0-alpha.11";
+constexpr char VERSION[] = "0.3.0-alpha.12";
 RotaryEncoder encoder(ENC_A, ENC_B, RotaryEncoder::LatchMode::TWO03);
 bool fsOK=false;
 int radioStatus=-1, page=-1, selected=0, firstVisible=0;
 int settingsRow=0, scannerRow=0;
 bool settingsEditing=false;
+int profileDraft=-1;
 bool rawKey=HIGH, stableKey=HIGH;
 unsigned long keyChanged=0;
 long lastPosition=0;
 void render(){
-  Display::render(VERSION,page,selected,firstVisible,fsOK,radioStatus,settingsRow,settingsEditing,scannerRow);
+  Display::render(VERSION,page,selected,firstVisible,fsOK,radioStatus,settingsRow,settingsEditing,scannerRow,profileDraft);
 }
 
 void setup() {
@@ -58,7 +59,8 @@ void loop() {
       if(selected>=firstVisible+Display::VisibleRows)firstVisible=selected-Display::VisibleRows+1;
       render();
     }else if((page==1||page==3)){
-      scannerRow=constrain(scannerRow+(int)delta,0,3);
+      if(profileDraft>=0)profileDraft=((profileDraft-(int)delta)%4+4)%4;
+      else scannerRow=constrain(scannerRow+(int)delta,0,3);
       render();
     }else if(page==Display::RFPage){
       if(settingsEditing)RFSettings::change(settingsRow,(int)delta);
@@ -86,8 +88,11 @@ void loop() {
       if((page==1||page==3)){
         if(scannerRow==0){if(Scanner::state().running)Scanner::stop();else Scanner::start();}
         else if(scannerRow==1)Scanner::resetPeak();
-        else if(scannerRow==2)Scanner::nextProfile();
-        else {Scanner::stop();page=-1;}
+        else if(scannerRow==2){
+          if(profileDraft<0)profileDraft=Scanner::selectedProfile();
+          else {Scanner::selectProfile(profileDraft);profileDraft=-1;}
+        }
+        else {Scanner::stop();profileDraft=-1;page=-1;}
       }else if(page==Display::RFPage){
         if(settingsEditing){settingsEditing=false;RFSettings::save();}
         else if(settingsRow==RFSettings::Rows-1){page=6;settingsRow=1;}
@@ -105,7 +110,7 @@ void loop() {
       }else{
         page=page==-1?selected:-1;
         if(page==6||page==7||page==Display::RFPage){settingsRow=0;settingsEditing=false;}
-        if((page==1||page==3)){scannerRow=0;}
+        if((page==1||page==3)){scannerRow=0;profileDraft=-1;}
       }
       render();
     }
@@ -115,7 +120,7 @@ void loop() {
   const uint32_t paintInterval=RFSettings::displayInterval();
   if((page==1||page==3) && paintInterval && millis()-lastScanPaint>=paintInterval){
     lastScanPaint=millis();
-    if(page==3)Display::updateSpectrum(scannerRow);else Display::updateScanner();
+    if(page==3)Display::updateSpectrum(scannerRow,profileDraft);else Display::updateScanner();
   }
   EncoderLED::tick();
   WebAdmin::tick();
