@@ -5,13 +5,14 @@
 #include "web_admin.h"
 #include "build_info.h"
 #include "logger.h"
+#include "sync.h"
 #include "display.h"
 #include "radio.h"
 #include "rf_settings.h"
 #include "scanner.h"
 #include "encoder_led.h"
 
-constexpr char VERSION[] = "0.3.0-alpha.6";
+constexpr char VERSION[] = "0.3.0-alpha.7";
 RotaryEncoder encoder(ENC_A, ENC_B, RotaryEncoder::LatchMode::TWO03);
 bool fsOK=false;
 int radioStatus=-1, page=-1, selected=0, firstVisible=0;
@@ -28,6 +29,7 @@ void setup() {
   pinMode(POWER_EN,OUTPUT);digitalWrite(POWER_EN,HIGH);
   for(int p:{LCD_CS,SD_CS,RF_CS}){pinMode(p,OUTPUT);digitalWrite(p,HIGH);}
   Serial.begin(115200);delay(100);
+  if(!Sync::begin()){Serial.println("Mutex initialization failed");while(true)delay(1000);}
   Serial.print(BuildInfo::report(VERSION));
   Logger::write("INFO",String("Firmware ")+VERSION+" gestartet");
   pinMode(ENC_KEY,INPUT_PULLUP);pinMode(USER_KEY,INPUT_PULLUP);
@@ -108,7 +110,7 @@ void loop() {
       render();
     }
   }
-  Scanner::tick();
+  Logger::flushSerial();
   static uint32_t lastScanPaint=0;
   if((page==1||page==3) && millis()-lastScanPaint>=250){
     lastScanPaint=millis();
