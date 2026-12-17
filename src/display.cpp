@@ -1,4 +1,5 @@
 #include "display.h"
+#include "sync.h"
 #include "scanner.h"
 #include "rf_settings.h"
 #include "encoder_led.h"
@@ -35,6 +36,8 @@ void begin(){
   tft.setRotation(DISPLAY_ROTATION);
 }
 void render(const char* version,int page,int selected,int firstVisible,bool fsOK,int radioStatus,int settingsRow,bool editing,int scannerRow) {
+  Sync::Guard stateLock(Sync::scan);
+  Sync::Guard spiLock(Sync::spi);
   digitalWrite(RF_CS,HIGH);
   digitalWrite(SD_CS,HIGH);
   tft.fillScreen(TFT_BLACK);
@@ -130,7 +133,7 @@ void render(const char* version,int page,int selected,int firstVisible,bool fsOK
       drawUI(tft,"Noch nicht aktiv",8,126,TFT_LIGHTGREY,TFT_BLACK);
     }
     tft.setTextColor(TFT_GREEN,TFT_BLACK);
-    drawUI(tft,(page==6||page==8)?(editing?"Druck: Speichern":"Druck: OK"):((page==1||page==3||page==6||page==7)?"Druck: OK":"Druck: Zurück"),8,284,TFT_GREEN,TFT_BLACK);
+    drawUI(tft,(page==EncoderPage||page==RFPage)?(editing?"Druck: Speichern":"Druck: OK"):((page==1||page==3||page==6||page==7)?"Druck: OK":"Druck: Zurück"),8,284,TFT_GREEN,TFT_BLACK);
   }
   tft.setTextColor(TFT_GREEN,TFT_BLACK);
   drawUI(tft,Scanner::state().running?"RF RX SCAN":"RF STANDBY",8,302,TFT_GREEN,TFT_BLACK);
