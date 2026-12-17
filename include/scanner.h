@@ -6,7 +6,9 @@ constexpr unsigned Count=(EndHz-StartHz+StepHz-1)/StepHz+1;
 struct Profile { const char* name; uint32_t startHz,endHz; unsigned count; };
 void begin();
 Profile profile();
-void nextProfile();
+unsigned selectedProfile();
+const char* profileName(unsigned selection);
+void selectProfile(unsigned selection);
 uint32_t frequency(unsigned i);
 struct State {
   bool running=false, valid=false, peakValid=false;
