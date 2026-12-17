@@ -8,6 +8,8 @@ bool ready=false;
 struct Config {uint8_t preset=1,bw=1,lna=0,dvga=0,agc=0,mod=0;uint16_t freq=174;};
 Config c;
 int8_t trigger=-80;
+uint8_t intervalIndex=1;
+const uint8_t intervals[]={1,3,5,10};
 const char* presets[]={"Empfindlich","Standard","Nahbereich","Individuell"};
 const char* gains[]={"Maximum","Hoch","Mittel","Niedrig"};
 const char* agcs[]={"Automatisch","Analog halten","Alles halten"};
@@ -22,14 +24,14 @@ void preset(int p){
 }
 void begin(){
  ready=prefs.begin("rfsettings",false);
- if(ready)trigger=constrain((int)prefs.getChar("trigger",-80),-110,-20);
+ if(ready){trigger=constrain((int)prefs.getChar("trigger",-80),-110,-20);intervalIndex=prefs.getUChar("sample",1)%4;}
  if(ready&&prefs.getBytesLength("config")==sizeof(c)){
    Config saved;
    if(prefs.getBytes("config",&saved,sizeof(saved))==sizeof(saved)&&saved.preset<4&&saved.bw<4&&saved.lna<4&&saved.dvga<4&&saved.agc<3&&saved.mod<2&&saved.freq<=348)c=saved;
  }
 }
 String label(int row){
- const char* labels[]={"Empfangsprofil","Bandbreite","Empfangsverst. max.","Digitalverst. max.","Verstärkungsregelung","Signalart","Festfrequenz","Signalschwelle","Zurück"};
+ const char* labels[]={"Empfangsprofil","Bandbreite","Empfangsverst. max.","Digitalverst. max.","Verstärkungsregelung","Signalart","Festfrequenz","Signalschwelle","Messintervall","Zurück"};
  return row>=0&&row<Rows?labels[row]:"";
 }
 String value(int row){
@@ -42,6 +44,7 @@ String value(int row){
  case 5:return mods[c.mod];
  case 6:return String(fixedHz()/1000000.0,3)+" MHz";
  case 7:return String(trigger)+" dBm";
+ case 8:return String(intervals[intervalIndex])+" ms";
  default:return "";
  }
 }
@@ -56,13 +59,15 @@ void change(int row,int delta){
  case 5:c.mod=wrap(c.mod,delta,2);c.preset=3;break;
  case 6:c.freq=constrain((int)c.freq+delta,0,348);break;
  case 7:trigger=constrain((int)trigger+delta,-110,-20);break;
+ case 8:intervalIndex=wrap(intervalIndex,delta,4);break;
  }
 }
 void save(){
- if(ready&&prefs.putBytes("config",&c,sizeof(c))==sizeof(c)&&prefs.putChar("trigger",trigger)==1)Logger::write("INFO","RF Einstellungen gespeichert: "+value(0));
+ if(ready&&prefs.putBytes("config",&c,sizeof(c))==sizeof(c)&&prefs.putChar("trigger",trigger)==1&&prefs.putUChar("sample",intervalIndex)==1)Logger::write("INFO","RF Einstellungen gespeichert: "+value(0));
  else Logger::write("WARN","RF Einstellungen nicht gespeichert");
 }
 void defaults(){c=Config{};}
+uint32_t sampleInterval(){return intervals[intervalIndex];}
 int threshold(){return trigger;}
 float bandwidth(){return widths[c.bw];}
 uint8_t lnaBits(){const uint8_t levels[]={0,2,4,7};return levels[c.lna]<<3;}
