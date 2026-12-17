@@ -63,7 +63,7 @@ void begin(){
   tft.init();
   tft.setRotation(DISPLAY_ROTATION);
 }
-void render(const char* version,int page,int selected,int firstVisible,bool fsOK,int radioStatus,int settingsRow,bool editing,int scannerRow) {
+void render(const char* version,int page,int selected,int firstVisible,bool fsOK,int radioStatus,int settingsRow,bool editing,int scannerRow,int profileDraft) {
   Sync::Guard stateLock(Sync::scan);
   Sync::Guard spiLock(Sync::spi);
   digitalWrite(RF_CS,HIGH);
@@ -92,16 +92,16 @@ void render(const char* version,int page,int selected,int firstVisible,bool fsOK
     drawUI(tft,page==RFPage?"Funkempfang (RF)":page==EncoderPage?"Encoder RGB":menuItems[page],8,60,TFT_LIGHTGREY,TFT_BLACK);
     if(page==1) {
       updateScanner();
-      String labels[4]={Scanner::state().running?"Scan stoppen":"Scan starten","Peak zurücksetzen",String("Profil: ")+Scanner::profile().name,"Zurück"};
+      String labels[4]={Scanner::state().running?"Scan stoppen":"Scan starten","Peak zurücksetzen",String("Profil: ")+(profileDraft>=0?Scanner::profileName(profileDraft):Scanner::profile().name),"Zurück"};
       for(int i=0;i<4;i++){
         int y=188+i*23;
-        uint16_t bg=scannerRow==i?TFT_DARKGREEN:0x18E3;
+        uint16_t bg=scannerRow==i?(i==2&&profileDraft>=0?TFT_BLUE:TFT_DARKGREEN):0x18E3;
         tft.fillRoundRect(4,y,158,22,4,bg);
         tft.setTextColor(TFT_WHITE,bg);
         drawUI(tft,labels[i],8,y+5,TFT_WHITE,bg);
       }
     } else if(page==3) {
-      updateSpectrum(scannerRow);
+      updateSpectrum(scannerRow,profileDraft);
     } else if(page==5) {
       drawUI(tft,WebAdmin::isSetup()?"Setup: offener AP":"WLAN Client",8,84,TFT_WHITE,TFT_BLACK);
       drawUI(tft,WebAdmin::network(),8,106,TFT_WHITE,TFT_BLACK);
@@ -162,7 +162,7 @@ void render(const char* version,int page,int selected,int firstVisible,bool fsOK
       drawUI(tft,"Noch nicht aktiv",8,126,TFT_LIGHTGREY,TFT_BLACK);
     }
     tft.setTextColor(TFT_GREEN,TFT_BLACK);
-    drawUI(tft,(page==EncoderPage||page==RFPage)?(editing?"Druck: Speichern":"Druck: OK"):((page==1||page==3||page==6||page==7)?"Druck: OK":"Druck: Zurück"),8,284,TFT_GREEN,TFT_BLACK);
+    drawUI(tft,(page==EncoderPage||page==RFPage)?(editing?"Druck: Speichern":"Druck: OK"):((page==1||page==3)&&profileDraft>=0?"Druck: Speichern":((page==1||page==3||page==6||page==7)?"Druck: OK":"Druck: Zurück")),8,284,TFT_GREEN,TFT_BLACK);
   }
   tft.setTextColor(TFT_GREEN,TFT_BLACK);
   drawUI(tft,Scanner::state().running?"RF RX SCAN":"RF STANDBY",8,302,TFT_GREEN,TFT_BLACK);
@@ -187,7 +187,7 @@ void updateScanner(){
   drawUI(scannerPanel,s.peakValid?String(s.peakFrequency/1000000.0,3)+" MHz":"--- MHz",8,90,TFT_GREEN,TFT_BLACK);
   pushChanged(scannerPanel,80,108);
 }
-void updateSpectrum(int row){
+void updateSpectrum(int row,int profileDraft){
   Scanner::State s;
   Scanner::Profile p;
   float live[Scanner::Count], peaks[Scanner::Count];
@@ -245,10 +245,10 @@ void updateSpectrum(int row){
   spectrum.setTextColor(TFT_YELLOW,TFT_BLACK);spectrum.drawString("Max-Hold",49,114,1);
   spectrum.setTextColor(TFT_WHITE,TFT_BLACK);
   drawUI(spectrum,s.peakValid?String(s.peakFrequency/1000000.0,3)+" MHz "+String(s.peak,0)+"dBm":"Peak: ---",4,126,TFT_WHITE,TFT_BLACK);
-  String labels[4]={s.running?"Scan stoppen":"Scan starten","Peak Reset",String("Profil: ")+p.name,"Zurück"};
+  String labels[4]={s.running?"Scan stoppen":"Scan starten","Peak Reset",String("Profil: ")+(profileDraft>=0?Scanner::profileName(profileDraft):p.name),"Zurück"};
   for(int i=0;i<4;i++){
     int y=144+i*18;
-    uint16_t bg=row==i?TFT_DARKGREEN:0x18E3;
+    uint16_t bg=row==i?(i==2&&profileDraft>=0?TFT_BLUE:TFT_DARKGREEN):0x18E3;
     spectrum.fillRoundRect(4,y,158,17,3,bg);
     spectrum.setTextColor(TFT_WHITE,bg);
     drawUI(spectrum,labels[i],8,y+1,TFT_WHITE,bg);
