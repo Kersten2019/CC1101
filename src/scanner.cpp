@@ -28,6 +28,9 @@ void observe(float r,uint32_t hz){
   const uint32_t now=millis(), us=micros();
   if(haveSample){uint32_t gap=us-lastSampleUs;if(gap>maxGapUs)maxGapUs=gap;}
   lastSampleUs=us;haveSample=true;++totalSamples;
+  s.samples=totalSamples;s.maxGapUs=maxGapUs;
+  const uint32_t elapsed=us-captureStart;
+  if(elapsed>=100000)s.rate=(uint64_t)totalSamples*1000000ULL/elapsed;
   const auto p=profile();unsigned bin=(hz-p.startHz+StepHz-1)/StepHz;
   if(bin<Count){if(seenBin[bin]){uint32_t gap=us-lastBinUs[bin];if(gap>maxRevisitUs)maxRevisitUs=gap;}lastBinUs[bin]=us;seenBin[bin]=true;}
   if(capture){
@@ -122,7 +125,7 @@ void start(){Sync::Guard lock(Sync::scan);
   captureNext=captureCount=captureLost=0;activeEvent=false;
   captureStart=micros();lastSampleUs=maxGapUs=maxRevisitUs=totalSamples=0;haveSample=false;
   for(unsigned i=0;i<Count;i++)seenBin[i]=false;
-  sampleMs=RFSettings::sampleInterval();
+  sampleMs=RFSettings::sampleInterval(profile().count==1);
   s=State{};s.frequency=profile().startHz;index=0;resetPeak();
   for(unsigned i=0;i<Count;i++)validBins[i]=false;
   int rc=Radio::prepareScan();
@@ -142,7 +145,10 @@ void stop(){Sync::Guard lock(Sync::scan);
 void tick(){Sync::Guard lock(Sync::scan);
   if(!s.running || (int32_t)(millis()-due)<0)return;
   float r=Radio::scanRSSI();
-  observe(r,frequency(index));
+  const uint32_t hz=frequency(index);
+  observe(r,hz);
+  if(!s.peakValid||r>s.peak){s.peakValid=true;s.peak=r;s.peakFrequency=hz;}
+  if(!validPeaks[index]||r>peakBins[index]){peakBins[index]=r;validPeaks[index]=true;}
   if(r>localPeak)localPeak=r;
   if(++readings<3){due=millis()+sampleMs;return;}
   s.frequency=frequency(index);s.rssi=localPeak;s.valid=true;
