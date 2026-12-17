@@ -1,4 +1,5 @@
 #include "radio.h"
+#include "sync.h"
 #include "board_pins.h"
 #include "logger.h"
 #include "rf_settings.h"
@@ -14,7 +15,7 @@ CC1101 device = module;
 int initStatus=-1;
 bool gainHeld=false;
 }
-int begin(){
+int begin(){Sync::Guard lock(Sync::spi);
   pinMode(RF_SW1,OUTPUT);pinMode(RF_SW0,OUTPUT);
   digitalWrite(RF_SW1,HIGH);digitalWrite(RF_SW0,HIGH);
   radioSPI.begin(SPI_SCK_PIN,SPI_MISO_PIN,SPI_MOSI_PIN);
@@ -24,7 +25,7 @@ int begin(){
   return initStatus;
 }
 int status(){return initStatus;}
-int prepareScan(){
+int prepareScan(){Sync::Guard lock(Sync::spi);
   if(initStatus)return initStatus;
   int rc=device.standby();
   if(rc)return rc;
@@ -38,14 +39,14 @@ int prepareScan(){
   Logger::write("INFO",buf);
   return 0;
 }
-int tuneScan(uint32_t hz){
+int tuneScan(uint32_t hz){Sync::Guard lock(Sync::spi);
   int rc=device.setFrequency(hz/1000000.0f);
   if(rc)return rc;
   rc=module->SPIsetRegValue(0x1D,0,3,2);if(rc)return rc;
   gainHeld=false;
   return device.receiveDirectAsync();
 }
-float scanRSSI(){
+float scanRSSI(){Sync::Guard lock(Sync::spi);
   float r=device.getRSSI();
   if(!gainHeld&&RFSettings::agcBits()){
     int rc=module->SPIsetRegValue(0x1D,RFSettings::agcBits(),3,2);
@@ -54,7 +55,7 @@ float scanRSSI(){
   }
   return r;
 }
-int stopScan(){
+int stopScan(){Sync::Guard lock(Sync::spi);
   if(initStatus)return initStatus;
   int rc=device.standby();
   if(rc)return rc;
