@@ -202,7 +202,7 @@ void updateSpectrum(int row,int profileDraft){
   }
   if(!spectrum.created()){
     spectrum.setColorDepth(16);
-    if(!spectrum.createSprite(170,216)){
+    if(!spectrum.createSprite(170,204)){
       Sync::Guard spiLock(Sync::spi);
       tft.setTextColor(TFT_RED,TFT_BLACK);
       drawUI(tft,"Speicherfehler",8,100,TFT_RED,TFT_BLACK);
@@ -213,7 +213,7 @@ void updateSpectrum(int row,int profileDraft){
   spectrum.fillSprite(TFT_BLACK);
   spectrum.setTextColor(TFT_LIGHTGREY,TFT_BLACK);
   drawUI(spectrum,s.error?String("RF Fehler: ")+s.error:(s.running?String(s.rate)+"/s  "+(p.count==1?String("RX: ")+s.events:String("Scan")):String("Scan gestoppt")),4,0,TFT_LIGHTGREY,TFT_BLACK);
-  constexpr int x0=29,x1=164,y0=20,y1=98;
+  constexpr int x0=29,x1=164,y0=20,y1=86;
   for(int db=-120;db<=-20;db+=20){
     int y=y1-(db+120)*(y1-y0)/100;
     spectrum.drawFastHLine(x0,y,x1-x0+1,TFT_DARKGREY);
@@ -235,25 +235,26 @@ void updateSpectrum(int row,int profileDraft){
     }
   };
   plot(true,TFT_YELLOW);plot(false,TFT_GREEN);
-  if(p.count==1)spectrum.drawString(String(p.startHz/1000000.0,3)+" MHz",62,102,1);
+  if(p.count==1)spectrum.drawString(String(p.startHz/1000000.0,3)+" MHz",62,90,1);
   else{
-    spectrum.drawString(String(p.startHz/1000000.0,3),12,102,1);
-    spectrum.drawString(String((p.startHz+p.endHz)/2000000.0,3),76,102,1);
-    spectrum.drawString(String(p.endHz/1000000.0,3),126,102,1);
+    spectrum.drawString(String(p.startHz/1000000.0,3),12,90,1);
+    spectrum.drawString(String((p.startHz+p.endHz)/2000000.0,3),76,90,1);
+    spectrum.drawString(String(p.endHz/1000000.0,3),126,90,1);
   }
-  spectrum.setTextColor(TFT_GREEN,TFT_BLACK);spectrum.drawString("Live",4,114,1);
-  spectrum.setTextColor(TFT_YELLOW,TFT_BLACK);spectrum.drawString("Max-Hold",49,114,1);
+  spectrum.setTextColor(TFT_GREEN,TFT_BLACK);spectrum.drawString("Live",4,102,1);
+  spectrum.setTextColor(TFT_YELLOW,TFT_BLACK);spectrum.drawString("Max-Hold",49,102,1);
   spectrum.setTextColor(TFT_WHITE,TFT_BLACK);
-  drawUI(spectrum,s.peakValid?String(s.peakFrequency/1000000.0,3)+" MHz "+String(s.peak,0)+"dBm":"Peak: ---",4,126,TFT_WHITE,TFT_BLACK);
+  drawUI(spectrum,s.peakValid?String(s.peakFrequency/1000000.0,3)+" MHz "+String(s.peak,0)+"dBm":"Peak: ---",4,114,TFT_WHITE,TFT_BLACK);
   String labels[4]={s.running?"Scan stoppen":"Scan starten","Peak Reset",String("Profil: ")+(profileDraft>=0?Scanner::profileName(profileDraft):p.name),"Zurück"};
   for(int i=0;i<4;i++){
-    int y=144+i*18;
+    int y=132+i*18;
     uint16_t bg=row==i?(i==2&&profileDraft>=0?TFT_BLUE:TFT_DARKGREEN):0x18E3;
     spectrum.fillRoundRect(4,y,158,17,3,bg);
     spectrum.setTextColor(TFT_WHITE,bg);
     drawUI(spectrum,labels[i],8,y+1,TFT_WHITE,bg);
   }
-  pushChanged(spectrum,79,216);
+  // End at y=282; reserve y=284 onward for the fixed footer.
+  pushChanged(spectrum,79,204);
 }
 
 }
