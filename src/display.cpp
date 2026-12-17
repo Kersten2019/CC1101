@@ -8,12 +8,39 @@
 #include <TFT_eSPI.h>
 #include <U8g2_for_TFT_eSPI.h>
 #include <LittleFS.h>
+#include <cstring>
+#include <esp_heap_caps.h>
 
 namespace Display {
 namespace {
 TFT_eSPI tft;
 TFT_eSprite spectrum(&tft);
 TFT_eSprite scannerPanel(&tft);
+// Compare native RGB565 sprite pixels, transfer changed 8-row strips only.
+uint16_t* previous=nullptr;
+int previousY=-1,previousH=0;
+void invalidatePanel(){previousY=-1;}
+void pushChanged(TFT_eSprite& sprite,int y,int h){
+  constexpr int width=170, rows=8;
+  if(!previous)previous=(uint16_t*)heap_caps_malloc(width*216*sizeof(uint16_t),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+  auto* pixels=(uint16_t*)sprite.getPointer();
+  bool full=!previous||previousY!=y||previousH!=h;
+  for(int row=0;row<h;row+=rows){
+    int n=min(rows,h-row);
+    size_t bytes=width*n*sizeof(uint16_t);
+    auto* src=pixels+row*width;
+    if(!full&&!memcmp(previous+row*width,src,bytes))continue;
+    {
+      Sync::Guard spiLock(Sync::spi);
+      digitalWrite(RF_CS,HIGH);digitalWrite(SD_CS,HIGH);
+      sprite.pushSprite(0,y+row,0,row,width,n);
+    }
+    if(previous)memcpy(previous+row*width,src,bytes);
+    // Allow RF worker to run between physical transfers.
+    if(Scanner::state().running)delay(1);
+  }
+  previousY=y;previousH=h;
+}
 constexpr int MENU_COUNT=MenuCount, VISIBLE_ROWS=VisibleRows;
 
 // One real Latin-1 font for all normal UI text, on TFT and sprite.
@@ -41,6 +68,7 @@ void render(const char* version,int page,int selected,int firstVisible,bool fsOK
   Sync::Guard spiLock(Sync::spi);
   digitalWrite(RF_CS,HIGH);
   digitalWrite(SD_CS,HIGH);
+  invalidatePanel();
   tft.fillScreen(TFT_BLACK);
   tft.setTextColor(TFT_GREEN,TFT_BLACK);
   drawUI(tft,"T-Embedded CC1101",8,8,TFT_GREEN,TFT_BLACK);
@@ -153,15 +181,11 @@ void updateScanner(){
   drawUI(scannerPanel,s.error?String("RF Fehler: ")+s.error:(s.running?(p.count==1?String("RX Signale: ")+s.events:String("Scan aktiv")):String("Scan gestoppt")),8,18,s.error?TFT_RED:TFT_GREEN,TFT_BLACK);
   scannerPanel.setTextColor(TFT_WHITE,TFT_BLACK);
   drawUI(scannerPanel,s.valid?String(s.frequency/1000000.0,3)+" MHz":"--- MHz",8,36,TFT_WHITE,TFT_BLACK);
-  drawUI(scannerPanel,s.valid?String(s.rssi,1)+" dBm":"--- dBm",8,54,TFT_WHITE,TFT_BLACK);
+  drawUI(scannerPanel,s.valid?String(s.rssi,0)+" dBm "+String(s.rate)+"/s":"--- dBm",8,54,TFT_WHITE,TFT_BLACK);
   scannerPanel.setTextColor(TFT_GREEN,TFT_BLACK);
   drawUI(scannerPanel,s.peakValid?String("Peak: ")+String(s.peak,1)+" dBm":"Peak: ---",8,72,TFT_GREEN,TFT_BLACK);
   drawUI(scannerPanel,s.peakValid?String(s.peakFrequency/1000000.0,3)+" MHz":"--- MHz",8,90,TFT_GREEN,TFT_BLACK);
-  Sync::Guard spiLock(Sync::spi);
-  digitalWrite(RF_CS,HIGH);digitalWrite(SD_CS,HIGH);
-  scannerPanel.pushSprite(0,80);
-  tft.fillRect(4,300,162,20,TFT_BLACK);
-  drawUI(tft,s.running?"RF RX SCAN":"RF STANDBY",8,302,TFT_GREEN,TFT_BLACK);
+  pushChanged(scannerPanel,80,108);
 }
 void updateSpectrum(int row){
   Scanner::State s;
@@ -188,7 +212,7 @@ void updateSpectrum(int row){
   }
   spectrum.fillSprite(TFT_BLACK);
   spectrum.setTextColor(TFT_LIGHTGREY,TFT_BLACK);
-  drawUI(spectrum,s.error?String("RF Fehler: ")+s.error:(s.running?String("RX Signale: ")+s.events:String("Scan gestoppt")),4,0,TFT_LIGHTGREY,TFT_BLACK);
+  drawUI(spectrum,s.error?String("RF Fehler: ")+s.error:(s.running?String(s.rate)+"/s  "+(p.count==1?String("RX: ")+s.events:String("Scan")):String("Scan gestoppt")),4,0,TFT_LIGHTGREY,TFT_BLACK);
   constexpr int x0=29,x1=164,y0=20,y1=98;
   for(int db=-120;db<=-20;db+=20){
     int y=y1-(db+120)*(y1-y0)/100;
@@ -229,9 +253,7 @@ void updateSpectrum(int row){
     spectrum.setTextColor(TFT_WHITE,bg);
     drawUI(spectrum,labels[i],8,y+1,TFT_WHITE,bg);
   }
-  Sync::Guard spiLock(Sync::spi);
-  digitalWrite(RF_CS,HIGH);digitalWrite(SD_CS,HIGH);
-  spectrum.pushSprite(0,79);
+  pushChanged(spectrum,79,216);
 }
 
 }
