@@ -12,7 +12,7 @@
 #include "scanner.h"
 #include "encoder_led.h"
 
-constexpr char VERSION[] = "0.3.0-alpha.10";
+constexpr char VERSION[] = "0.3.0-alpha.11";
 RotaryEncoder encoder(ENC_A, ENC_B, RotaryEncoder::LatchMode::TWO03);
 bool fsOK=false;
 int radioStatus=-1, page=-1, selected=0, firstVisible=0;
@@ -72,7 +72,7 @@ void loop() {
       render();
     }else if(page==Display::EncoderPage){
       if(settingsEditing){
-        if(settingsRow==0)EncoderLED::changeMode((int)delta);
+        if(settingsRow==0)EncoderLED::changeMode(-(int)delta);
         else if(settingsRow==1)EncoderLED::changeBrightness(-(int)delta);
       }else settingsRow=constrain(settingsRow+(int)delta,0,2);
       render();
