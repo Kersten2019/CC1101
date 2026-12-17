@@ -62,7 +62,7 @@ void change(int row,int delta){
  case 5:c.mod=wrap(c.mod,delta,2);c.preset=3;break;
  case 6:c.freq=constrain((int)c.freq+delta,0,348);break;
  case 7:trigger=constrain((int)trigger+delta,-110,-20);break;
- case 8:intervalIndex=wrap(intervalIndex,delta,5);break;
+ case 8:intervalIndex=wrap(intervalIndex,-delta,5);break;
  case 9:displayIndex=wrap(displayIndex,delta,5);break;
  }
 }
