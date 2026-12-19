@@ -90,7 +90,7 @@ void render(const char* version,int page,int selected,int firstVisible,bool fsOK
     drawUI(tft,String(selected+1)+"/"+String(MENU_COUNT)+"  Druck: OK",8,266,TFT_LIGHTGREY,TFT_BLACK);
     drawUI(tft,"Drehen: Auswahl",8,284,TFT_LIGHTGREY,TFT_BLACK);
   } else {
-    drawUI(tft,page==RFPage?"Funkempfang (RF)":page==EncoderPage?"Encoder RGB":menuItems[page],8,60,TFT_LIGHTGREY,TFT_BLACK);
+    drawUI(tft,page==RFPage?"Funkempfang (RF)":page==EncoderPage?"Encoder RGB":page==SnifferConfigPage?"Sniffer-Konfiguration":menuItems[page],8,60,TFT_LIGHTGREY,TFT_BLACK);
     if(page==1) {
       updateScanner();
       String labels[4]={Scanner::state().running?"Scan stoppen":"Scan starten","Peak zurücksetzen",String("Profil: ")+(profileDraft>=0?Scanner::profileName(profileDraft):Scanner::profile().name),"Zurück"};
@@ -104,15 +104,32 @@ void render(const char* version,int page,int selected,int firstVisible,bool fsOK
     } else if(page==2) {
       const auto raw=Sniffer::state();
       drawUI(tft,String(RFSettings::fixedHz()/1000000.0,3)+" MHz",8,82,TFT_WHITE,TFT_BLACK);
+      if(raw.running){
+        drawUI(tft,raw.rmt?"RMT RX aktiv":"GPIO RX aktiv",8,120,TFT_GREEN,TFT_BLACK);
+        drawUI(tft,"Aufnahme läuft",8,150,TFT_WHITE,TFT_BLACK);
+        drawUI(tft,"Live-Daten im WebIF",8,176,TFT_LIGHTGREY,TFT_BLACK);
+        tft.fillRoundRect(4,228,158,30,4,TFT_DARKGREEN);
+        drawUI(tft,"RAW stoppen",8,236,TFT_WHITE,TFT_DARKGREEN);
+      }else{
       drawUI(tft,raw.error?String("RF Fehler: ")+raw.error:(raw.running?(raw.rmt?"RMT RX aktiv":"GPIO RX aktiv"):(raw.count==Sniffer::Capacity?"Puffer voll - Stopp":"RAW gestoppt")),8,102,raw.error?TFT_RED:(raw.count==Sniffer::Capacity?TFT_YELLOW:TFT_GREEN),TFT_BLACK);
       drawUI(tft,"Pulse: "+String(raw.count),8,124,TFT_WHITE,TFT_BLACK);
-      drawUI(tft,"ISR Verlust: "+String(raw.dropped),8,144,TFT_WHITE,TFT_BLACK);
+      drawUI(tft,raw.count?String("Zeit: ")+String(raw.wallUs/1000000.0,2)+" s":String("Methode: ")+(raw.rmt?"RMT":"GPIO"),8,144,TFT_WHITE,TFT_BLACK);
       drawUI(tft,"Puffer: "+String((uint64_t)raw.count*100/Sniffer::Capacity)+"%",8,164,TFT_WHITE,TFT_BLACK);
       drawUI(tft,"Flankenfehler: "+String(raw.edgeErrors),8,184,raw.edgeErrors?TFT_YELLOW:TFT_WHITE,TFT_BLACK);
-      const char* labels[]={raw.running?"RAW stoppen":"RAW starten",raw.rmt?"Methode: RMT":"Methode: GPIO","Zurück"};
+      const char* labels[]={raw.running?"RAW stoppen":"RAW starten","Konfiguration","Zurück"};
       for(int i=0;i<3;i++){
         int y=202+i*26;uint16_t bg=scannerRow==i?TFT_DARKGREEN:0x18E3;
         tft.fillRoundRect(4,y,158,24,4,bg);drawUI(tft,labels[i],8,y+4,TFT_WHITE,bg);
+      }
+      }
+    } else if(page==SnifferConfigPage){
+      const char* labels[]={"Empfangsmethode","Kurzpulsfilter","Blockpause","Teststandard laden","Zurück"};
+      String values[]={Sniffer::state().rmt?"RMT":"GPIO",RFSettings::rmtFilterUs()?String(RFSettings::rmtFilterUs())+" us":String("Aus"),String(RFSettings::rmtIdleUs()/1000)+" ms","",""};
+      for(int i=0;i<5;i++){
+        int y=80+i*39;uint16_t bg=settingsRow==i?(editing?TFT_BLUE:TFT_DARKGREEN):0x18E3;
+        tft.fillRoundRect(4,y,158,36,4,bg);
+        drawUI(tft,labels[i],8,y+(i<3?1:10),TFT_LIGHTGREY,bg);
+        if(i<3)drawUI(tft,values[i],8,y+18,TFT_WHITE,bg);
       }
     } else if(page==3) {
       updateSpectrum(scannerRow,profileDraft);
@@ -176,7 +193,7 @@ void render(const char* version,int page,int selected,int firstVisible,bool fsOK
       drawUI(tft,"Noch nicht aktiv",8,126,TFT_LIGHTGREY,TFT_BLACK);
     }
     tft.setTextColor(TFT_GREEN,TFT_BLACK);
-    drawUI(tft,(page==EncoderPage||page==RFPage)?(editing?"Druck: Speichern":"Druck: OK"):((page==1||page==3)&&profileDraft>=0?"Druck: Speichern":((page==1||page==2||page==3||page==6||page==7)?"Druck: OK":"Druck: Zurück")),8,284,TFT_GREEN,TFT_BLACK);
+    drawUI(tft,(page==EncoderPage||page==RFPage||page==SnifferConfigPage)?(editing?"Druck: Speichern":"Druck: OK"):((page==1||page==3)&&profileDraft>=0?"Druck: Speichern":((page==1||page==2||page==3||page==6||page==7)?"Druck: OK":"Druck: Zurück")),8,284,TFT_GREEN,TFT_BLACK);
   }
   tft.setTextColor(TFT_GREEN,TFT_BLACK);
   drawUI(tft,Sniffer::state().running?"RF RX RAW":(Scanner::state().running?"RF RX SCAN":"RF STANDBY"),8,302,TFT_GREEN,TFT_BLACK);
