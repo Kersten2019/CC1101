@@ -8,6 +8,8 @@
 #include <esp_heap_caps.h>
 #include <driver/gpio.h>
 #include <esp_timer.h>
+#include <driver/rmt.h>
+#include <freertos/ringbuf.h>
 
 namespace Sniffer {
 namespace {
@@ -19,7 +21,34 @@ volatile uint32_t head=0, tail=0, lost=0, lastEdge=0, firstEdge=0, edgeErrors=0;
 volatile bool armed=false, haveEdge=false, lastHigh=false;
 Pulse* capture=nullptr;
 uint32_t count=0, elapsed=0;
-bool running=false;
+bool running=false, useRmt=true, rmtInstalled=false;
+RingbufHandle_t rxBuffer=nullptr;
+uint32_t blocks=0;
+constexpr rmt_channel_t RxChannel=RMT_CHANNEL_4;
+constexpr uint16_t IdleUs=30000;
+constexpr unsigned RxBytes=32768;
+void closeRmt(){if(rmtInstalled){rmt_rx_stop(RxChannel);rmt_driver_uninstall(RxChannel);}rmtInstalled=false;rxBuffer=nullptr;}
+int openRmt(){
+  rmt_config_t c={};c.rmt_mode=RMT_MODE_RX;c.channel=RxChannel;c.gpio_num=(gpio_num_t)RF_GDO0;c.clk_div=80;c.mem_block_num=2;
+  c.rx_config.filter_en=false;c.rx_config.idle_threshold=IdleUs;
+  int rc=rmt_config(&c);if(rc)return rc;
+  rc=rmt_driver_install(RxChannel,RxBytes,0);if(rc)return rc;rmtInstalled=true;
+  rc=rmt_get_ringbuf_handle(RxChannel,&rxBuffer);if(!rc && !rxBuffer)rc=ESP_FAIL;
+  if(!rc)rc=rmt_rx_start(RxChannel,true);
+  if(rc)closeRmt();return rc;
+}
+void drainRmt(){
+  if(!rxBuffer)return;
+  for(unsigned b=0;b<16 && count<Capacity;b++){
+    size_t bytes=0;auto* items=(rmt_item32_t*)xRingbufferReceive(rxBuffer,&bytes,0);if(!items)break;
+    bool first=true;blocks++;
+    for(size_t i=0;i<bytes/sizeof(rmt_item32_t) && count<Capacity;i++){
+      auto append=[&](uint32_t d,bool high){if(!d||count==Capacity)return;if(!first && capture[count-1].high==high)edgeErrors++;elapsed+=d;capture[count++]={elapsed,d,high,first};first=false;};
+      append(items[i].duration0,items[i].level0);append(items[i].duration1,items[i].level1);
+    }
+    vRingbufferReturnItem(rxBuffer,items);
+  }
+}
 int error=0;
 void IRAM_ATTR edge(){
   const uint32_t now=(uint32_t)esp_timer_get_time();
@@ -39,6 +68,7 @@ void IRAM_ATTR edge(){
   portEXIT_CRITICAL_ISR(&mux);
 }
 }
+void toggleBackend(){if(!running){useRmt=!useRmt;count=elapsed=blocks=0;portENTER_CRITICAL(&mux);lost=edgeErrors=0;portEXIT_CRITICAL(&mux);error=0;}}
 bool start(){
   if(running)return true;
   Scanner::stop();
@@ -47,12 +77,14 @@ bool start(){
   error=Radio::prepareScan();
   if(!error)error=Radio::tuneScan(RFSettings::fixedHz());
   if(error){Radio::stopScan();Logger::write("ERROR","RAW RX Fehler: "+String(error));return false;}
-  count=elapsed=0;
+  count=elapsed=blocks=0;
   pinMode(RF_GDO0,INPUT);
   portENTER_CRITICAL(&mux);
-  head=tail=lost=edgeErrors=0;haveEdge=false;armed=true;
+  head=tail=lost=edgeErrors=0;haveEdge=false;armed=!useRmt;
   portEXIT_CRITICAL(&mux);
-  attachInterrupt(digitalPinToInterrupt(RF_GDO0),edge,CHANGE);
+  if(useRmt){error=openRmt();if(error){Radio::stopScan();Logger::write("ERROR","RMT Start Fehler: "+String(error));return false;}}
+  else attachInterrupt(digitalPinToInterrupt(RF_GDO0),edge,CHANGE);
+  Logger::write("INFO",useRmt?"RAW Backend: RMT; 1 us; Idle 30000 us; Filter aus":"RAW Backend: GPIO");
   running=true;
   Logger::write("INFO","RAW Puffer: 2 MiB PSRAM; Kapazitaet="+String(Capacity));
   Logger::write("INFO","RAW RX gestartet; GDO0 GPIO "+String(RF_GDO0)+"; "+String(RFSettings::fixedHz())+" Hz");
@@ -60,6 +92,7 @@ bool start(){
 }
 void tick(){
   if(!capture)return;
+  if(useRmt){if(running){drainRmt();if(count==Capacity)stop();}return;}
   // Drain bounded batches without accessing PSRAM inside the ISR.
   for(unsigned i=0;i<RingSize && count<Capacity;i++){
     EdgeRecord record;
@@ -76,19 +109,20 @@ void tick(){
 void stop(){
   if(!running)return;
   portENTER_CRITICAL(&mux);armed=false;portEXIT_CRITICAL(&mux);
-  detachInterrupt(digitalPinToInterrupt(RF_GDO0));
+  if(useRmt){rmt_rx_stop(RxChannel);drainRmt();closeRmt();}
+  else detachInterrupt(digitalPinToInterrupt(RF_GDO0));
   running=false;
-  tick();
+  if(!useRmt)tick();
   // Discard pending intervals beyond capacity, never overwrite stored data.
   portENTER_CRITICAL(&mux);tail=head;portEXIT_CRITICAL(&mux);
   error=Radio::stopScan();
   if(count==Capacity)Logger::write("INFO","RAW Puffer voll: automatischer Stopp");
   auto s=state();
-  Logger::write(error?"ERROR":"INFO","RAW Stop: Pulse="+String(s.count)+"; ISR Verlust="+String(s.dropped)+"; Flankenfehler="+String(s.edgeErrors)+"; ueberschrieben="+String(s.overwritten)+"; RF="+String(error));
+  Logger::write(error?"ERROR":"INFO","RAW Stop: Pulse="+String(s.count)+"; ISR Verlust="+String(s.dropped)+"; Flankenfehler="+String(s.edgeErrors)+"; ueberschrieben="+String(s.overwritten)+"; Bloecke="+String(blocks)+"; RF="+String(error));
 }
 State state(){
   portENTER_CRITICAL(&mux);uint32_t drops=lost, errors=edgeErrors;portEXIT_CRITICAL(&mux);
-  return {running,count,drops,0,elapsed,error,errors};
+  return {running,count,drops,0,elapsed,error,errors,useRmt,blocks};
 }
 bool pulse(uint32_t index,Pulse& out){
   if(running||!capture||index>=count)return false;
