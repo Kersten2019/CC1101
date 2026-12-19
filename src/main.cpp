@@ -13,7 +13,7 @@
 #include "sniffer.h"
 #include "encoder_led.h"
 
-constexpr char VERSION[] = "0.4.0-alpha.2";
+constexpr char VERSION[] = "0.4.0-alpha.3";
 RotaryEncoder encoder(ENC_A, ENC_B, RotaryEncoder::LatchMode::TWO03);
 bool fsOK=false;
 int radioStatus=-1, page=-1, selected=0, firstVisible=0;
@@ -121,7 +121,9 @@ void loop() {
       render();
     }
   }
+  const bool rawWasRunning=Sniffer::state().running;
   Sniffer::tick();
+  if(page==2 && rawWasRunning && !Sniffer::state().running)render();
   Logger::flushSerial();
   static uint32_t lastScanPaint=0;
   const uint32_t paintInterval=RFSettings::displayInterval();
