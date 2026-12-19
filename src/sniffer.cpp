@@ -23,29 +23,35 @@ Pulse* capture=nullptr;
 uint32_t count=0, elapsed=0;
 bool running=false, useRmt=true, rmtInstalled=false;
 RingbufHandle_t rxBuffer=nullptr;
-uint32_t blocks=0;
+uint32_t blocks=0, emptyBlocks=0, minBlock=0, maxBlock=0, shortPulses=0;
+uint64_t startedUs=0, stoppedUs=0, capturedUs=0;
+void resetStats(){blocks=emptyBlocks=minBlock=maxBlock=shortPulses=0;startedUs=stoppedUs=capturedUs=0;}
 constexpr rmt_channel_t RxChannel=RMT_CHANNEL_4;
-constexpr uint16_t IdleUs=30000;
 constexpr unsigned RxBytes=32768;
 void closeRmt(){if(rmtInstalled){rmt_rx_stop(RxChannel);rmt_driver_uninstall(RxChannel);}rmtInstalled=false;rxBuffer=nullptr;}
 int openRmt(){
   rmt_config_t c={};c.rmt_mode=RMT_MODE_RX;c.channel=RxChannel;c.gpio_num=(gpio_num_t)RF_GDO0;c.clk_div=80;c.mem_block_num=2;
-  c.rx_config.filter_en=false;c.rx_config.idle_threshold=IdleUs;
+  // Legacy filter threshold uses undivided 80 MHz APB ticks (8 bit).
+  c.rx_config.filter_en=RFSettings::rmtFilterUs()!=0;
+  c.rx_config.filter_ticks_thresh=RFSettings::rmtFilterUs()*80U;
+  c.rx_config.idle_threshold=RFSettings::rmtIdleUs();
   int rc=rmt_config(&c);if(rc)return rc;
   rc=rmt_driver_install(RxChannel,RxBytes,0);if(rc)return rc;rmtInstalled=true;
   rc=rmt_get_ringbuf_handle(RxChannel,&rxBuffer);if(!rc && !rxBuffer)rc=ESP_FAIL;
   if(!rc)rc=rmt_rx_start(RxChannel,true);
   if(rc)closeRmt();return rc;
 }
-void drainRmt(){
+void drainRmt(bool flush=false){
   if(!rxBuffer)return;
-  for(unsigned b=0;b<16 && count<Capacity;b++){
+  for(unsigned b=0;(flush || b<16) && count<Capacity;b++){
     size_t bytes=0;auto* items=(rmt_item32_t*)xRingbufferReceive(rxBuffer,&bytes,0);if(!items)break;
-    bool first=true;blocks++;
+    bool first=true;const uint32_t before=count;
     for(size_t i=0;i<bytes/sizeof(rmt_item32_t) && count<Capacity;i++){
-      auto append=[&](uint32_t d,bool high){if(!d||count==Capacity)return;if(!first && capture[count-1].high==high)edgeErrors++;elapsed+=d;capture[count++]={elapsed,d,high,first};first=false;};
+      auto append=[&](uint32_t d,bool high){if(!d||count==Capacity)return;if(!first && capture[count-1].high==high)edgeErrors++;capturedUs+=d;if(d<=2)shortPulses++;elapsed+=d;capture[count++]={elapsed,d,high,first};first=false;};
       append(items[i].duration0,items[i].level0);append(items[i].duration1,items[i].level1);
     }
+    const uint32_t n=count-before;
+    if(n){blocks++;if(!minBlock||n<minBlock)minBlock=n;if(n>maxBlock)maxBlock=n;}else emptyBlocks++;
     vRingbufferReturnItem(rxBuffer,items);
   }
 }
@@ -68,7 +74,7 @@ void IRAM_ATTR edge(){
   portEXIT_CRITICAL_ISR(&mux);
 }
 }
-void toggleBackend(){if(!running){useRmt=!useRmt;count=elapsed=blocks=0;portENTER_CRITICAL(&mux);lost=edgeErrors=0;portEXIT_CRITICAL(&mux);error=0;}}
+void toggleBackend(){if(!running){useRmt=!useRmt;count=elapsed=0;resetStats();portENTER_CRITICAL(&mux);lost=edgeErrors=0;portEXIT_CRITICAL(&mux);error=0;}}
 bool start(){
   if(running)return true;
   Scanner::stop();
@@ -77,14 +83,15 @@ bool start(){
   error=Radio::prepareScan();
   if(!error)error=Radio::tuneScan(RFSettings::fixedHz());
   if(error){Radio::stopScan();Logger::write("ERROR","RAW RX Fehler: "+String(error));return false;}
-  count=elapsed=blocks=0;
+  count=elapsed=0;resetStats();
   pinMode(RF_GDO0,INPUT);
   portENTER_CRITICAL(&mux);
   head=tail=lost=edgeErrors=0;haveEdge=false;armed=!useRmt;
   portEXIT_CRITICAL(&mux);
+  startedUs=esp_timer_get_time();
   if(useRmt){error=openRmt();if(error){Radio::stopScan();Logger::write("ERROR","RMT Start Fehler: "+String(error));return false;}}
   else attachInterrupt(digitalPinToInterrupt(RF_GDO0),edge,CHANGE);
-  Logger::write("INFO",useRmt?"RAW Backend: RMT; 1 us; Idle 30000 us; Filter aus":"RAW Backend: GPIO");
+  Logger::write("INFO",useRmt?String("RAW Backend: RMT; 1 us; Idle ")+RFSettings::rmtIdleUs()+" us; Filter "+RFSettings::rmtFilterUs()+" us":String("RAW Backend: GPIO"));
   running=true;
   Logger::write("INFO","RAW Puffer: 2 MiB PSRAM; Kapazitaet="+String(Capacity));
   Logger::write("INFO","RAW RX gestartet; GDO0 GPIO "+String(RF_GDO0)+"; "+String(RFSettings::fixedHz())+" Hz");
@@ -101,6 +108,7 @@ void tick(){
     record=ring[tail];tail=(tail+1)&(RingSize-1);
     portEXIT_CRITICAL(&mux);
     uint32_t duration=record.word>>1;
+    capturedUs+=duration;if(duration<=2)shortPulses++;
     elapsed=record.us;
     capture[count++]={elapsed,duration,(record.word&1)!=0};
   }
@@ -109,7 +117,8 @@ void tick(){
 void stop(){
   if(!running)return;
   portENTER_CRITICAL(&mux);armed=false;portEXIT_CRITICAL(&mux);
-  if(useRmt){rmt_rx_stop(RxChannel);drainRmt();closeRmt();}
+  stoppedUs=esp_timer_get_time();
+  if(useRmt){rmt_rx_stop(RxChannel);drainRmt(true);closeRmt();}
   else detachInterrupt(digitalPinToInterrupt(RF_GDO0));
   running=false;
   if(!useRmt)tick();
@@ -119,10 +128,12 @@ void stop(){
   if(count==Capacity)Logger::write("INFO","RAW Puffer voll: automatischer Stopp");
   auto s=state();
   Logger::write(error?"ERROR":"INFO","RAW Stop: Pulse="+String(s.count)+"; ISR Verlust="+String(s.dropped)+"; Flankenfehler="+String(s.edgeErrors)+"; ueberschrieben="+String(s.overwritten)+"; Bloecke="+String(blocks)+"; RF="+String(error));
+  Logger::write("INFO","RAW Zeit: real="+String(s.wallUs/1000000.0,6)+" s; Intervalle="+String(s.capturedUs/1000000.0,6)+" s; Differenz="+String((double(s.wallUs)-double(s.capturedUs))/1000000.0,6)+" s");
+  if(useRmt)Logger::write("INFO","RMT Bloecke: gueltig="+String(blocks)+"; leer="+String(emptyBlocks)+"; min="+String(minBlock)+"; max="+String(maxBlock)+"; Pulse <=2 us="+String(shortPulses));
 }
 State state(){
   portENTER_CRITICAL(&mux);uint32_t drops=lost, errors=edgeErrors;portEXIT_CRITICAL(&mux);
-  return {running,count,drops,0,elapsed,error,errors,useRmt,blocks};
+  return {running,count,drops,0,elapsed,error,errors,useRmt,blocks,emptyBlocks,minBlock,maxBlock,shortPulses,startedUs?((running?(uint64_t)esp_timer_get_time():stoppedUs)>=startedUs?(running?(uint64_t)esp_timer_get_time():stoppedUs)-startedUs:0):0,capturedUs};
 }
 bool pulse(uint32_t index,Pulse& out){
   if(running||!capture||index>=count)return false;
