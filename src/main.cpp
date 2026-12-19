@@ -13,7 +13,7 @@
 #include "sniffer.h"
 #include "encoder_led.h"
 
-constexpr char VERSION[] = "0.4.0-alpha.6";
+constexpr char VERSION[] = "0.4.0-alpha.7";
 RotaryEncoder encoder(ENC_A, ENC_B, RotaryEncoder::LatchMode::TWO03);
 bool fsOK=false;
 int radioStatus=-1, page=-1, selected=0, firstVisible=0;
@@ -24,6 +24,10 @@ bool rawKey=HIGH, stableKey=HIGH;
 unsigned long keyChanged=0;
 long lastPosition=0;
 void render(){
+  static bool rawPainted=false;
+  const bool active=page==2 && Sniffer::state().running;
+  if(active && rawPainted)return;
+  rawPainted=active;
   Display::render(VERSION,page,selected,firstVisible,fsOK,radioStatus,settingsRow,settingsEditing,scannerRow,profileDraft);
 }
 
@@ -64,7 +68,11 @@ void loop() {
       else scannerRow=constrain(scannerRow+(int)delta,0,3);
       render();
     }else if(page==2){
-      scannerRow=constrain(scannerRow+(int)delta,0,2);render();
+      if(!Sniffer::state().running){scannerRow=constrain(scannerRow+(int)delta,0,2);render();}
+    }else if(page==Display::SnifferConfigPage){
+      if(settingsEditing)RFSettings::changeRmt(settingsRow,(int)delta);
+      else settingsRow=constrain(settingsRow+(int)delta,0,4);
+      render();
     }else if(page==Display::RFPage){
       if(settingsEditing)RFSettings::change(settingsRow,(int)delta);
       else settingsRow=constrain(settingsRow+(int)delta,0,RFSettings::Rows-1);
@@ -97,9 +105,16 @@ void loop() {
         }
         else {Scanner::stop();profileDraft=-1;page=-1;}
       }else if(page==2){
-        if(scannerRow==0){if(Sniffer::state().running)Sniffer::stop();else Sniffer::start();}
-        else if(scannerRow==1){if(!Sniffer::state().running)Sniffer::toggleBackend();}
-        else {Sniffer::stop();page=-1;}
+        if(Sniffer::state().running){Sniffer::stop();scannerRow=0;}
+        else if(scannerRow==0)Sniffer::start();
+        else if(scannerRow==1){page=Display::SnifferConfigPage;settingsRow=0;settingsEditing=false;}
+        else page=-1;
+      }else if(page==Display::SnifferConfigPage){
+        if(settingsEditing){settingsEditing=false;RFSettings::saveRmt();}
+        else if(settingsRow==0)Sniffer::toggleBackend();
+        else if(settingsRow==3){RFSettings::resetRmt();RFSettings::saveRmt();}
+        else if(settingsRow==4){page=2;scannerRow=1;}
+        else settingsEditing=true;
       }else if(page==Display::RFPage){
         if(settingsEditing){settingsEditing=false;RFSettings::save();}
         else if(settingsRow==RFSettings::Rows-1){page=6;settingsRow=1;}
@@ -132,7 +147,6 @@ void loop() {
     lastScanPaint=millis();
     if(page==3)Display::updateSpectrum(scannerRow,profileDraft);else Display::updateScanner();
   }
-  if(page==2 && paintInterval && millis()-lastScanPaint>=paintInterval){lastScanPaint=millis();render();}
   EncoderLED::tick();
   WebAdmin::tick();
   static bool previousSetup=WebAdmin::isSetup(), previousConnected=WebAdmin::connected();
