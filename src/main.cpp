@@ -13,7 +13,7 @@
 #include "sniffer.h"
 #include "encoder_led.h"
 
-constexpr char VERSION[] = "0.4.0-alpha.4";
+constexpr char VERSION[] = "0.4.0-alpha.5";
 RotaryEncoder encoder(ENC_A, ENC_B, RotaryEncoder::LatchMode::TWO03);
 bool fsOK=false;
 int radioStatus=-1, page=-1, selected=0, firstVisible=0;
@@ -64,7 +64,7 @@ void loop() {
       else scannerRow=constrain(scannerRow+(int)delta,0,3);
       render();
     }else if(page==2){
-      scannerRow=constrain(scannerRow+(int)delta,0,1);render();
+      scannerRow=constrain(scannerRow+(int)delta,0,2);render();
     }else if(page==Display::RFPage){
       if(settingsEditing)RFSettings::change(settingsRow,(int)delta);
       else settingsRow=constrain(settingsRow+(int)delta,0,RFSettings::Rows-1);
@@ -98,6 +98,7 @@ void loop() {
         else {Scanner::stop();profileDraft=-1;page=-1;}
       }else if(page==2){
         if(scannerRow==0){if(Sniffer::state().running)Sniffer::stop();else Sniffer::start();}
+        else if(scannerRow==1){if(!Sniffer::state().running)Sniffer::toggleBackend();}
         else {Sniffer::stop();page=-1;}
       }else if(page==Display::RFPage){
         if(settingsEditing){settingsEditing=false;RFSettings::save();}
