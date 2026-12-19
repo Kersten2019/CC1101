@@ -108,7 +108,7 @@ void render(const char* version,int page,int selected,int firstVisible,bool fsOK
       drawUI(tft,"Pulse: "+String(raw.count),8,124,TFT_WHITE,TFT_BLACK);
       drawUI(tft,"ISR Verlust: "+String(raw.dropped),8,144,TFT_WHITE,TFT_BLACK);
       drawUI(tft,"Puffer: "+String((uint64_t)raw.count*100/Sniffer::Capacity)+"%",8,164,TFT_WHITE,TFT_BLACK);
-      drawUI(tft,"Zeit: "+String(raw.lastUs/1000000.0,2)+" s",8,184,TFT_WHITE,TFT_BLACK);
+      drawUI(tft,"Flankenfehler: "+String(raw.edgeErrors),8,184,raw.edgeErrors?TFT_YELLOW:TFT_WHITE,TFT_BLACK);
       const char* labels[]={raw.running?"RAW stoppen":"RAW starten","Zurück"};
       for(int i=0;i<2;i++){
         int y=210+i*30;uint16_t bg=scannerRow==i?TFT_DARKGREEN:0x18E3;
