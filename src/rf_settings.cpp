@@ -8,7 +8,8 @@ bool ready=false;
 struct Config {uint8_t preset=1,bw=1,lna=0,dvga=0,agc=0,mod=0;uint16_t freq=174;};
 Config c;
 int8_t trigger=-80;
-uint8_t intervalIndex=4, displayIndex=2;
+uint8_t intervalIndex=4, displayIndex=2, filterIndex=0, idleIndex=3;
+const uint16_t idleTimes[]={5000,10000,20000,30000};
 const uint32_t displayIntervals[]={100,250,500,1000,0};
 const char* displayNames[]={"Schnell (100 ms)","Normal (250 ms)","RX (500 ms)","Langsam (1 s)","Statisch"};
 const uint8_t intervals[]={1,3,5,10};
@@ -26,14 +27,14 @@ void preset(int p){
 }
 void begin(){
  ready=prefs.begin("rfsettings",false);
- if(ready){trigger=constrain((int)prefs.getChar("trigger",-80),-110,-20);intervalIndex=prefs.getUChar("sample",4)%5;displayIndex=prefs.getUChar("display",2)%5;}
+ if(ready){trigger=constrain((int)prefs.getChar("trigger",-80),-110,-20);intervalIndex=prefs.getUChar("sample",4)%5;displayIndex=prefs.getUChar("display",2)%5;filterIndex=prefs.getUChar("rmtfilter",0)%4;idleIndex=prefs.getUChar("rmtidle",3)%4;}
  if(ready&&prefs.getBytesLength("config")==sizeof(c)){
    Config saved;
    if(prefs.getBytes("config",&saved,sizeof(saved))==sizeof(saved)&&saved.preset<4&&saved.bw<4&&saved.lna<4&&saved.dvga<4&&saved.agc<3&&saved.mod<2&&saved.freq<=348)c=saved;
  }
 }
 String label(int row){
- const char* labels[]={"Empfangsprofil","Bandbreite","Empfangsverst. max.","Digitalverst. max.","Verstärkungsregelung","Signalart","Festfrequenz","Signalschwelle","Messintervall","Display-Update","Zurück"};
+ const char* labels[]={"Empfangsprofil","Bandbreite","Empfangsverst. max.","Digitalverst. max.","Verstärkungsregelung","Signalart","Festfrequenz","Signalschwelle","Messintervall","Display-Update","RMT Kurzpulsfilter","RMT Blockpause","Zurück"};
  return row>=0&&row<Rows?labels[row]:"";
 }
 String value(int row){
@@ -48,6 +49,8 @@ String value(int row){
  case 7:return String(trigger)+" dBm";
  case 8:return intervalIndex==4?String("Auto (1 / 3 ms)"):String(intervals[intervalIndex])+" ms";
  case 9:return displayNames[displayIndex];
+ case 10:return filterIndex?String(filterIndex)+" us":String("Aus");
+ case 11:return String(idleTimes[idleIndex]/1000)+" ms";
  default:return "";
  }
 }
@@ -66,13 +69,15 @@ void change(int row,int delta){
  case 7:trigger=constrain((int)trigger+clockwise,-110,-20);break;
  case 8:intervalIndex=wrap(intervalIndex,clockwise,5);break;
  case 9:displayIndex=wrap(displayIndex,clockwise,5);break;
+ case 10:filterIndex=wrap(filterIndex,clockwise,4);break;
+ case 11:idleIndex=wrap(idleIndex,clockwise,4);break;
  }
 }
 void save(){
- if(ready&&prefs.putBytes("config",&c,sizeof(c))==sizeof(c)&&prefs.putChar("trigger",trigger)==1&&prefs.putUChar("sample",intervalIndex)==1&&prefs.putUChar("display",displayIndex)==1)Logger::write("INFO","RF Einstellungen gespeichert: "+value(0));
+ if(ready&&prefs.putBytes("config",&c,sizeof(c))==sizeof(c)&&prefs.putChar("trigger",trigger)==1&&prefs.putUChar("sample",intervalIndex)==1&&prefs.putUChar("display",displayIndex)==1&&prefs.putUChar("rmtfilter",filterIndex)==1&&prefs.putUChar("rmtidle",idleIndex)==1)Logger::write("INFO","RF Einstellungen gespeichert: "+value(0));
  else Logger::write("WARN","RF Einstellungen nicht gespeichert");
 }
-void defaults(){c=Config{};}
+void defaults(){c=Config{};filterIndex=0;idleIndex=3;}
 uint32_t sampleInterval(bool fixed){return intervalIndex==4?(fixed?1:3):intervals[intervalIndex];}
 uint32_t displayInterval(){return displayIntervals[displayIndex];}
 int threshold(){return trigger;}
@@ -81,5 +86,7 @@ uint8_t lnaBits(){const uint8_t levels[]={0,2,4,7};return levels[c.lna]<<3;}
 uint8_t dvgaBits(){return c.dvga<<6;}
 uint8_t agcBits(){const uint8_t modes[]={0,8,12};return modes[c.agc];}
 bool ook(){return c.mod==0;}
+uint8_t rmtFilterUs(){return filterIndex;}
+uint16_t rmtIdleUs(){return idleTimes[idleIndex];}
 uint32_t fixedHz(){return 433050000UL+5000UL*c.freq;}
 }
