@@ -37,6 +37,10 @@ int prepareScan(){Sync::Guard lock(Sync::spi);
   snprintf(buf,sizeof(buf),"RF RX: BW=%.0f kHz, %s; AGCCTRL2=%02X AGCCTRL1=%02X AGCCTRL0=%02X MDMCFG4=%02X; hold=%u",
     RFSettings::bandwidth(),RFSettings::ook()?"OOK":"2-FSK",module->SPIreadRegister(0x1B),module->SPIreadRegister(0x1C),module->SPIreadRegister(0x1D),module->SPIreadRegister(0x10),RFSettings::agcBits());
   Logger::write("INFO",buf);
+  const uint8_t md4=module->SPIreadRegister(0x10), md3=module->SPIreadRegister(0x11);
+  const float rate=(256.0f+md3)*(1UL<<(md4&15))*26000000.0f/268435456.0f;
+  snprintf(buf,sizeof(buf),"RF Datenrate (26 MHz XOSC): %.1f bit/s; MDMCFG4=%02X MDMCFG3=%02X",rate,md4,md3);
+  Logger::write("INFO",buf);
   return 0;
 }
 int tuneScan(uint32_t hz){Sync::Guard lock(Sync::spi);
