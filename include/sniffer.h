@@ -1,8 +1,10 @@
 #pragma once
 #include <stdint.h>
 namespace Sniffer {
+constexpr uint32_t BufferBytes=2U*1024U*1024U;
 struct State { bool running; uint32_t count, dropped, overwritten, lastUs; int error; };
 struct Pulse { uint32_t us; uint32_t duration; bool high; };
+constexpr uint32_t Capacity=BufferBytes/sizeof(Pulse);
 bool start();
 void stop();
 void tick();
