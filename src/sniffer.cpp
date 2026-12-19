@@ -11,13 +11,13 @@
 
 namespace Sniffer {
 namespace {
-constexpr uint32_t RingSize=4096, Capacity=65536;
+constexpr uint32_t RingSize=4096;
 DRAM_ATTR uint32_t ring[RingSize];
 portMUX_TYPE mux=portMUX_INITIALIZER_UNLOCKED;
 volatile uint32_t head=0, tail=0, lost=0, lastEdge=0;
 volatile bool armed=false, haveEdge=false, lastHigh=false;
 Pulse* capture=nullptr;
-uint32_t count=0, first=0, overwritten=0, elapsed=0;
+uint32_t count=0, elapsed=0;
 bool running=false;
 int error=0;
 void IRAM_ATTR edge(){
@@ -44,20 +44,21 @@ bool start(){
   error=Radio::prepareScan();
   if(!error)error=Radio::tuneScan(RFSettings::fixedHz());
   if(error){Radio::stopScan();Logger::write("ERROR","RAW RX Fehler: "+String(error));return false;}
-  count=first=overwritten=elapsed=0;
+  count=elapsed=0;
   pinMode(RF_GDO0,INPUT);
   portENTER_CRITICAL(&mux);
   head=tail=lost=0;haveEdge=false;armed=true;
   portEXIT_CRITICAL(&mux);
   attachInterrupt(digitalPinToInterrupt(RF_GDO0),edge,CHANGE);
   running=true;
+  Logger::write("INFO","RAW Puffer: 2 MiB PSRAM; Kapazitaet="+String(Capacity));
   Logger::write("INFO","RAW RX gestartet; GDO0 GPIO "+String(RF_GDO0)+"; "+String(RFSettings::fixedHz())+" Hz");
   return true;
 }
 void tick(){
   if(!capture)return;
   // Drain bounded batches without accessing PSRAM inside the ISR.
-  for(unsigned i=0;i<4096;i++){
+  for(unsigned i=0;i<RingSize && count<Capacity;i++){
     uint32_t word;
     portENTER_CRITICAL(&mux);
     if(tail==head){portEXIT_CRITICAL(&mux);break;}
@@ -65,11 +66,9 @@ void tick(){
     portEXIT_CRITICAL(&mux);
     uint32_t duration=word>>1;
     elapsed+=duration;
-    uint32_t slot=(first+count)%Capacity;
-    if(count==Capacity){slot=first;first=(first+1)%Capacity;overwritten++;}
-    else count++;
-    capture[slot]={elapsed,duration,(word&1)!=0};
+    capture[count++]={elapsed,duration,(word&1)!=0};
   }
+  if(running && count==Capacity)stop();
 }
 void stop(){
   if(!running)return;
@@ -77,16 +76,19 @@ void stop(){
   detachInterrupt(digitalPinToInterrupt(RF_GDO0));
   running=false;
   tick();
+  // Discard pending intervals beyond capacity, never overwrite stored data.
+  portENTER_CRITICAL(&mux);tail=head;portEXIT_CRITICAL(&mux);
   error=Radio::stopScan();
+  if(count==Capacity)Logger::write("INFO","RAW Puffer voll: automatischer Stopp");
   auto s=state();
   Logger::write(error?"ERROR":"INFO","RAW Stop: Pulse="+String(s.count)+"; ISR Verlust="+String(s.dropped)+"; ueberschrieben="+String(s.overwritten)+"; RF="+String(error));
 }
 State state(){
   portENTER_CRITICAL(&mux);uint32_t drops=lost;portEXIT_CRITICAL(&mux);
-  return {running,count,drops,overwritten,elapsed,error};
+  return {running,count,drops,0,elapsed,error};
 }
 bool pulse(uint32_t index,Pulse& out){
   if(running||!capture||index>=count)return false;
-  out=capture[(first+index)%Capacity];return true;
+  out=capture[index];return true;
 }
 }
