@@ -104,15 +104,15 @@ void render(const char* version,int page,int selected,int firstVisible,bool fsOK
     } else if(page==2) {
       const auto raw=Sniffer::state();
       drawUI(tft,String(RFSettings::fixedHz()/1000000.0,3)+" MHz",8,82,TFT_WHITE,TFT_BLACK);
-      drawUI(tft,raw.error?String("RF Fehler: ")+raw.error:(raw.running?"RAW RX aktiv":(raw.count==Sniffer::Capacity?"Puffer voll - Stopp":"RAW gestoppt")),8,102,raw.error?TFT_RED:(raw.count==Sniffer::Capacity?TFT_YELLOW:TFT_GREEN),TFT_BLACK);
+      drawUI(tft,raw.error?String("RF Fehler: ")+raw.error:(raw.running?(raw.rmt?"RMT RX aktiv":"GPIO RX aktiv"):(raw.count==Sniffer::Capacity?"Puffer voll - Stopp":"RAW gestoppt")),8,102,raw.error?TFT_RED:(raw.count==Sniffer::Capacity?TFT_YELLOW:TFT_GREEN),TFT_BLACK);
       drawUI(tft,"Pulse: "+String(raw.count),8,124,TFT_WHITE,TFT_BLACK);
       drawUI(tft,"ISR Verlust: "+String(raw.dropped),8,144,TFT_WHITE,TFT_BLACK);
       drawUI(tft,"Puffer: "+String((uint64_t)raw.count*100/Sniffer::Capacity)+"%",8,164,TFT_WHITE,TFT_BLACK);
       drawUI(tft,"Flankenfehler: "+String(raw.edgeErrors),8,184,raw.edgeErrors?TFT_YELLOW:TFT_WHITE,TFT_BLACK);
-      const char* labels[]={raw.running?"RAW stoppen":"RAW starten","Zurück"};
-      for(int i=0;i<2;i++){
-        int y=210+i*30;uint16_t bg=scannerRow==i?TFT_DARKGREEN:0x18E3;
-        tft.fillRoundRect(4,y,158,26,4,bg);drawUI(tft,labels[i],8,y+5,TFT_WHITE,bg);
+      const char* labels[]={raw.running?"RAW stoppen":"RAW starten",raw.rmt?"Methode: RMT":"Methode: GPIO","Zurück"};
+      for(int i=0;i<3;i++){
+        int y=202+i*26;uint16_t bg=scannerRow==i?TFT_DARKGREEN:0x18E3;
+        tft.fillRoundRect(4,y,158,24,4,bg);drawUI(tft,labels[i],8,y+4,TFT_WHITE,bg);
       }
     } else if(page==3) {
       updateSpectrum(scannerRow,profileDraft);
