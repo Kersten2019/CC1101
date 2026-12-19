@@ -12,9 +12,10 @@
 namespace Sniffer {
 namespace {
 constexpr uint32_t RingSize=4096;
-DRAM_ATTR uint32_t ring[RingSize];
+struct EdgeRecord { uint32_t us, word; };
+DRAM_ATTR EdgeRecord ring[RingSize];
 portMUX_TYPE mux=portMUX_INITIALIZER_UNLOCKED;
-volatile uint32_t head=0, tail=0, lost=0, lastEdge=0;
+volatile uint32_t head=0, tail=0, lost=0, lastEdge=0, firstEdge=0, edgeErrors=0;
 volatile bool armed=false, haveEdge=false, lastHigh=false;
 Pulse* capture=nullptr;
 uint32_t count=0, elapsed=0;
@@ -27,10 +28,12 @@ void IRAM_ATTR edge(){
   if(armed){
     if(haveEdge){
       const uint32_t duration=now-lastEdge;
+      if(high==lastHigh)edgeErrors++;
       const uint32_t next=(head+1)&(RingSize-1);
       if(next==tail || duration>0x7fffffffU)lost++;
-      else {ring[head]=(duration<<1)|(lastHigh?1U:0U);head=next;}
+      else {ring[head]={now-firstEdge,(duration<<1)|(lastHigh?1U:0U)};head=next;}
     }
+    else firstEdge=now;
     lastEdge=now;lastHigh=high;haveEdge=true;
   }
   portEXIT_CRITICAL_ISR(&mux);
@@ -47,7 +50,7 @@ bool start(){
   count=elapsed=0;
   pinMode(RF_GDO0,INPUT);
   portENTER_CRITICAL(&mux);
-  head=tail=lost=0;haveEdge=false;armed=true;
+  head=tail=lost=edgeErrors=0;haveEdge=false;armed=true;
   portEXIT_CRITICAL(&mux);
   attachInterrupt(digitalPinToInterrupt(RF_GDO0),edge,CHANGE);
   running=true;
@@ -59,14 +62,14 @@ void tick(){
   if(!capture)return;
   // Drain bounded batches without accessing PSRAM inside the ISR.
   for(unsigned i=0;i<RingSize && count<Capacity;i++){
-    uint32_t word;
+    EdgeRecord record;
     portENTER_CRITICAL(&mux);
     if(tail==head){portEXIT_CRITICAL(&mux);break;}
-    word=ring[tail];tail=(tail+1)&(RingSize-1);
+    record=ring[tail];tail=(tail+1)&(RingSize-1);
     portEXIT_CRITICAL(&mux);
-    uint32_t duration=word>>1;
-    elapsed+=duration;
-    capture[count++]={elapsed,duration,(word&1)!=0};
+    uint32_t duration=record.word>>1;
+    elapsed=record.us;
+    capture[count++]={elapsed,duration,(record.word&1)!=0};
   }
   if(running && count==Capacity)stop();
 }
@@ -81,11 +84,11 @@ void stop(){
   error=Radio::stopScan();
   if(count==Capacity)Logger::write("INFO","RAW Puffer voll: automatischer Stopp");
   auto s=state();
-  Logger::write(error?"ERROR":"INFO","RAW Stop: Pulse="+String(s.count)+"; ISR Verlust="+String(s.dropped)+"; ueberschrieben="+String(s.overwritten)+"; RF="+String(error));
+  Logger::write(error?"ERROR":"INFO","RAW Stop: Pulse="+String(s.count)+"; ISR Verlust="+String(s.dropped)+"; Flankenfehler="+String(s.edgeErrors)+"; ueberschrieben="+String(s.overwritten)+"; RF="+String(error));
 }
 State state(){
-  portENTER_CRITICAL(&mux);uint32_t drops=lost;portEXIT_CRITICAL(&mux);
-  return {running,count,drops,0,elapsed,error};
+  portENTER_CRITICAL(&mux);uint32_t drops=lost, errors=edgeErrors;portEXIT_CRITICAL(&mux);
+  return {running,count,drops,0,elapsed,error,errors};
 }
 bool pulse(uint32_t index,Pulse& out){
   if(running||!capture||index>=count)return false;
