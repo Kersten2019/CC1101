@@ -2,6 +2,7 @@
 #include "build_info.h"
 #include "logger.h"
 #include "scanner.h"
+#include "sniffer.h"
 #include <Preferences.h>
 #include <DNSServer.h>
 #include <ESPmDNS.h>
@@ -150,14 +151,16 @@ void setupWeb() {
     if(!auth())return;
     String h=pageHead("Live-Konsole");
     h+="<script>const clearToken=\'"+token+"\';</script>";
-    h+=R"HTML(<section><p id="logstatus">Live-Aktualisierung alle 500 ms</p><pre id="log" style="background:#101820;padding:12px;max-height:420px;overflow:auto" aria-live="off"></pre><button id="pause">Pause</button><button id="clear" class="remove">Log löschen</button><a class="download" href="/logs/download">Log herunterladen</a><p>RF-Messdaten nach Scan-Stopp:</p><a class="download" href="/logs/rf.csv">Messwerte CSV</a></section><script>
+    h+=R"HTML(<section><p id="logstatus">Live-Aktualisierung alle 500 ms</p><pre id="log" style="background:#101820;padding:12px;max-height:420px;overflow:auto" aria-live="off"></pre><button id="pause">Pause</button><button id="clear" class="remove">Log löschen</button><a class="download" href="/logs/download">Log herunterladen</a></section><section><h2>RF-Messdaten</h2><p id="rfstats">Messstatistik wird geladen …</p><a class="download" href="/logs/rf.csv">RSSI CSV herunterladen</a><h2>RAW-Sniffer</h2><p id="rawstats">Messstatistik wird geladen …</p><a class="download" href="/logs/raw.csv">RAW CSV herunterladen</a><p>Vor dem Download die Aufnahme stoppen. Neue Aufnahme oder Neustart verwirft die jeweiligen RAM-Daten.</p></section><script>
 let paused=false,busy=false,clearing=false,generation=0,revision='';
 const log=document.getElementById('log'), status=document.getElementById('logstatus'), button=document.getElementById('pause');
 async function refresh(){if(paused||busy||clearing)return;busy=true;const epoch=generation;try{const r=await fetch('/logs/data?rev='+encodeURIComponent(revision),{cache:'no-store'});if(r.status===204)return;if(!r.ok)throw Error();const text=await r.text();if(!paused&&epoch===generation){const follow=log.scrollHeight-log.scrollTop-log.clientHeight<30;revision=r.headers.get('X-Log-Revision')||'';log.textContent=text;if(follow)log.scrollTop=log.scrollHeight;status.textContent='Live - Aktualisierung alle 500 ms';}}catch(e){if(!paused)status.textContent='Verbindung unterbrochen';}finally{busy=false;}}
 button.onclick=()=>{paused=!paused;button.textContent=paused?'Fortsetzen':'Pause';status.textContent=paused?'Pausiert':'Live';if(!paused)refresh();};
 const clearButton=document.getElementById('clear');
 clearButton.onclick=async()=>{if(clearing)return;clearing=true;clearButton.disabled=true;++generation;try{const r=await fetch('/logs/clear?token='+encodeURIComponent(clearToken),{method:'POST',cache:'no-store'});if(!r.ok)throw Error();revision='';log.textContent='';status.textContent=paused?'Log gelöscht - pausiert':'Log gelöscht - Live';}catch(e){status.textContent='Log konnte nicht gelöscht werden';}finally{clearing=false;clearButton.disabled=false;}};
-refresh();setInterval(refresh,500);
+let statsBusy=false;
+async function refreshStats(){if(statsBusy)return;statsBusy=true;try{const r=await fetch('/logs/stats',{cache:'no-store'});if(!r.ok)throw Error();const v=await r.json();document.getElementById('rfstats').textContent=(v.rfRunning?'Aktiv':'Gestoppt')+' | Messwerte: '+v.rfCount+' | Überschrieben: '+v.rfOverwritten;document.getElementById('rawstats').textContent=(v.rawRunning?'Aktiv':'Gestoppt')+' | Pulse: '+v.rawCount+' | ISR-Verlust: '+v.rawDropped+' | Überschrieben: '+v.rawOverwritten;}catch(e){document.getElementById('rfstats').textContent='Statistik nicht verfügbar';document.getElementById('rawstats').textContent='Statistik nicht verfügbar';}finally{statsBusy=false;}}
+refresh();setInterval(refresh,500);refreshStats();setInterval(refreshStats,1000);
 </script>)HTML";
     sendPage(h);
   });
@@ -175,9 +178,36 @@ refresh();setInterval(refresh,500);
     web.sendHeader("Cache-Control","no-store");
     web.send(204);
   });
+  web.on("/logs/stats",HTTP_GET,[]{
+    if(!auth())return;
+    const auto rf=Scanner::state();const auto raw=Sniffer::state();
+    String json="{\"rfRunning\":"+String(rf.running?"true":"false")+",\"rfCount\":"+String(Scanner::measurementCount())+",\"rfOverwritten\":"+String(Scanner::overwritten())+",\"rawRunning\":"+String(raw.running?"true":"false")+",\"rawCount\":"+String(raw.count)+",\"rawDropped\":"+String(raw.dropped)+",\"rawOverwritten\":"+String(raw.overwritten)+"}";
+    web.sendHeader("Cache-Control","no-store");web.send(200,"application/json",json);
+  });
+  web.on("/logs/raw.csv",HTTP_GET,[]{
+    if(!auth())return;
+    const auto raw=Sniffer::state();
+    if(raw.running||Scanner::state().running){web.send(409,"text/plain; charset=utf-8","Bitte Funkaufnahme zuerst stoppen");return;}
+    if(!raw.count){web.send(404,"text/plain; charset=utf-8","Keine RAW-Messwerte vorhanden");return;}
+    web.sendHeader("Cache-Control","no-store");
+    web.sendHeader("Content-Disposition","attachment; filename=raw.csv");
+    web.sendHeader("X-RAW-Dropped",String(raw.dropped));
+    web.sendHeader("X-RAW-Overwritten",String(raw.overwritten));
+    web.setContentLength(CONTENT_LENGTH_UNKNOWN);
+    web.send(200,"text/csv","time_us,level,duration_us\n");
+    String chunk;chunk.reserve(4096);
+    Sniffer::Pulse p;
+    for(uint32_t i=0;i<raw.count;i++){
+      if(!Sniffer::pulse(i,p))break;
+      chunk+=String(p.us)+","+(p.high?"1":"0")+","+String(p.duration)+"\n";
+      if(chunk.length()>=3000){web.sendContent(chunk);chunk="";if(!web.client().connected())return;delay(1);}
+    }
+    if(chunk.length())web.sendContent(chunk);
+    web.sendContent("");
+  });
   web.on("/logs/rf.csv",HTTP_GET,[]{
     if(!auth())return;
-    if(Scanner::state().running){web.send(409,"text/plain","Bitte Scan zuerst stoppen");return;}
+    if(Scanner::state().running||Sniffer::state().running){web.send(409,"text/plain","Bitte Funkaufnahme zuerst stoppen");return;}
     web.sendHeader("Cache-Control","no-store");
     web.sendHeader("Content-Disposition","attachment; filename=rf.csv");
     web.sendHeader("X-RF-Overwritten",String(Scanner::overwritten()));
@@ -242,6 +272,7 @@ form.addEventListener('submit',function(e){
   web.on("/restart",HTTP_POST,[]{
     if(!allowed()){web.send(403);return;}
     if(rebootAt || Update.isRunning()){web.send(409,"text/plain","Neustart derzeit nicht möglich");return;}
+    Sniffer::stop();
     Scanner::stop();
     Logger::write("INFO","ESP Neustart über WebIF");
     String h=pageHead("ESP Neustart");
