@@ -159,7 +159,7 @@ button.onclick=()=>{paused=!paused;button.textContent=paused?'Fortsetzen':'Pause
 const clearButton=document.getElementById('clear');
 clearButton.onclick=async()=>{if(clearing)return;clearing=true;clearButton.disabled=true;++generation;try{const r=await fetch('/logs/clear?token='+encodeURIComponent(clearToken),{method:'POST',cache:'no-store'});if(!r.ok)throw Error();revision='';log.textContent='';status.textContent=paused?'Log gelöscht - pausiert':'Log gelöscht - Live';}catch(e){status.textContent='Log konnte nicht gelöscht werden';}finally{clearing=false;clearButton.disabled=false;}};
 let statsBusy=false;
-async function refreshStats(){if(statsBusy)return;statsBusy=true;try{const r=await fetch('/logs/stats',{cache:'no-store'});if(!r.ok)throw Error();const v=await r.json();document.getElementById('rfstats').textContent=(v.rfRunning?'Aktiv':'Gestoppt')+' | Messwerte: '+v.rfCount+' | Überschrieben: '+v.rfOverwritten;document.getElementById('rawstats').textContent=(v.rawRunning?'Aktiv':(v.rawCount===v.rawCapacity?'Puffer voll - gestoppt':'Gestoppt'))+' | Pulse: '+v.rawCount+'/'+v.rawCapacity+' | Methode: '+(v.rawRmt?'RMT':'GPIO')+' | Blöcke: '+v.rawBlocks+' | Flankenfehler: '+v.rawEdgeErrors+' | ISR-Verlust: '+v.rawDropped+' | Überschrieben: '+v.rawOverwritten;}catch(e){document.getElementById('rfstats').textContent='Statistik nicht verfügbar';document.getElementById('rawstats').textContent='Statistik nicht verfügbar';}finally{statsBusy=false;}}
+async function refreshStats(){if(statsBusy)return;statsBusy=true;try{const r=await fetch('/logs/stats',{cache:'no-store'});if(!r.ok)throw Error();const v=await r.json();document.getElementById('rfstats').textContent=(v.rfRunning?'Aktiv':'Gestoppt')+' | Messwerte: '+v.rfCount+' | Überschrieben: '+v.rfOverwritten;document.getElementById('rawstats').textContent=(v.rawRunning?'Aktiv':(v.rawCount===v.rawCapacity?'Puffer voll - gestoppt':'Gestoppt'))+' | Pulse: '+v.rawCount+'/'+v.rawCapacity+' | Methode: '+(v.rawRmt?'RMT':'GPIO')+' | Zeit: '+v.rawWall.toFixed(3)+' s | Intervalle: '+v.rawCaptured.toFixed(3)+' s | Differenz: '+(v.rawWall-v.rawCaptured).toFixed(3)+' s | Blöcke: '+v.rawBlocks+' | Leer: '+v.rawEmpty+' | Blockgröße min/max: '+v.rawMin+'/'+v.rawMax+' | Pulse <=2 µs: '+v.rawShort+' | Flankenfehler: '+v.rawEdgeErrors+' | ISR-Verlust: '+v.rawDropped+' | Überschrieben: '+v.rawOverwritten;}catch(e){document.getElementById('rfstats').textContent='Statistik nicht verfügbar';document.getElementById('rawstats').textContent='Statistik nicht verfügbar';}finally{statsBusy=false;}}
 refresh();setInterval(refresh,500);refreshStats();setInterval(refreshStats,1000);
 </script>)HTML";
     sendPage(h);
@@ -181,7 +181,7 @@ refresh();setInterval(refresh,500);refreshStats();setInterval(refreshStats,1000)
   web.on("/logs/stats",HTTP_GET,[]{
     if(!auth())return;
     const auto rf=Scanner::state();const auto raw=Sniffer::state();
-    String json="{\"rfRunning\":"+String(rf.running?"true":"false")+",\"rfCount\":"+String(Scanner::measurementCount())+",\"rfOverwritten\":"+String(Scanner::overwritten())+",\"rawRunning\":"+String(raw.running?"true":"false")+",\"rawCapacity\":"+String(Sniffer::Capacity)+",\"rawCount\":"+String(raw.count)+",\"rawRmt\":"+String(raw.rmt?"true":"false")+",\"rawBlocks\":"+String(raw.blocks)+",\"rawEdgeErrors\":"+String(raw.edgeErrors)+",\"rawDropped\":"+String(raw.dropped)+",\"rawOverwritten\":"+String(raw.overwritten)+"}";
+    String json="{\"rfRunning\":"+String(rf.running?"true":"false")+",\"rfCount\":"+String(Scanner::measurementCount())+",\"rfOverwritten\":"+String(Scanner::overwritten())+",\"rawRunning\":"+String(raw.running?"true":"false")+",\"rawCapacity\":"+String(Sniffer::Capacity)+",\"rawCount\":"+String(raw.count)+",\"rawRmt\":"+String(raw.rmt?"true":"false")+",\"rawWall\":"+String(raw.wallUs/1000000.0,6)+",\"rawCaptured\":"+String(raw.capturedUs/1000000.0,6)+",\"rawEmpty\":"+String(raw.emptyBlocks)+",\"rawMin\":"+String(raw.minBlock)+",\"rawMax\":"+String(raw.maxBlock)+",\"rawShort\":"+String(raw.shortPulses)+",\"rawBlocks\":"+String(raw.blocks)+",\"rawEdgeErrors\":"+String(raw.edgeErrors)+",\"rawDropped\":"+String(raw.dropped)+",\"rawOverwritten\":"+String(raw.overwritten)+"}";
     web.sendHeader("Cache-Control","no-store");web.send(200,"application/json",json);
   });
   web.on("/logs/raw.csv",HTTP_GET,[]{
@@ -194,6 +194,9 @@ refresh();setInterval(refresh,500);refreshStats();setInterval(refreshStats,1000)
     web.sendHeader("X-RAW-Dropped",String(raw.dropped));
     web.sendHeader("X-RAW-Backend",raw.rmt?"RMT":"GPIO");
     web.sendHeader("X-RAW-Blocks",String(raw.blocks));
+    web.sendHeader("X-RAW-Empty-Blocks",String(raw.emptyBlocks));
+    web.sendHeader("X-RAW-Wall-Seconds",String(raw.wallUs/1000000.0,6));
+    web.sendHeader("X-RAW-Captured-Seconds",String(raw.capturedUs/1000000.0,6));
     web.sendHeader("X-RAW-Edge-Errors",String(raw.edgeErrors));
     web.sendHeader("X-RAW-Overwritten",String(raw.overwritten));
     web.setContentLength(CONTENT_LENGTH_UNKNOWN);
