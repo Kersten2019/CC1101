@@ -25,7 +25,9 @@ bool running=false, useRmt=true, rmtInstalled=false;
 RingbufHandle_t rxBuffer=nullptr;
 uint32_t blocks=0, emptyBlocks=0, minBlock=0, maxBlock=0, shortPulses=0;
 uint64_t startedUs=0, stoppedUs=0, capturedUs=0;
-void resetStats(){blocks=emptyBlocks=minBlock=maxBlock=shortPulses=0;startedUs=stoppedUs=capturedUs=0;}
+Block* blockCapture=nullptr;
+uint32_t blockRecords=0, blockRecordDrops=0, activeIdle=0, activeFilter=0;
+void resetStats(){blocks=emptyBlocks=minBlock=maxBlock=shortPulses=0;startedUs=stoppedUs=capturedUs=0;blockRecords=blockRecordDrops=activeIdle=activeFilter=0;}
 constexpr rmt_channel_t RxChannel=RMT_CHANNEL_4;
 constexpr unsigned RxBytes=32768;
 void closeRmt(){if(rmtInstalled){rmt_rx_stop(RxChannel);rmt_driver_uninstall(RxChannel);}rmtInstalled=false;rxBuffer=nullptr;}
@@ -45,6 +47,8 @@ void drainRmt(bool flush=false){
   if(!rxBuffer)return;
   for(unsigned b=0;(flush || b<16) && count<Capacity;b++){
     size_t bytes=0;auto* items=(rmt_item32_t*)xRingbufferReceive(rxBuffer,&bytes,0);if(!items)break;
+    const uint64_t readUs=esp_timer_get_time()-startedUs;
+    const uint64_t beforeUs=capturedUs;
     bool first=true;const uint32_t before=count;
     for(size_t i=0;i<bytes/sizeof(rmt_item32_t) && count<Capacity;i++){
       auto append=[&](uint32_t d,bool high){if(!d||count==Capacity)return;if(!first && capture[count-1].high==high)edgeErrors++;capturedUs+=d;if(d<=2)shortPulses++;elapsed+=d;capture[count++]={elapsed,d,high,first};first=false;};
@@ -52,6 +56,8 @@ void drainRmt(bool flush=false){
     }
     const uint32_t n=count-before;
     if(n){blocks++;if(!minBlock||n<minBlock)minBlock=n;if(n>maxBlock)maxBlock=n;}else emptyBlocks++;
+    if(blockCapture && blockRecords<BlockCapacity)blockCapture[blockRecords++]={readUs,before,n,(uint32_t)(capturedUs-beforeUs),b};
+    else blockRecordDrops++;
     vRingbufferReturnItem(rxBuffer,items);
   }
 }
@@ -80,10 +86,13 @@ bool start(){
   Scanner::stop();
   if(!capture)capture=(Pulse*)heap_caps_malloc(Capacity*sizeof(Pulse),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
   if(!capture){error=-1;Logger::write("ERROR","RAW PSRAM allocation failed");return false;}
+  if(useRmt && !blockCapture)blockCapture=(Block*)heap_caps_malloc(BlockCapacity*sizeof(Block),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+  if(useRmt && !blockCapture){error=-1;Logger::write("ERROR","RMT Blockdiagnose PSRAM allocation failed");return false;}
   error=Radio::prepareScan();
   if(!error)error=Radio::tuneScan(RFSettings::fixedHz());
   if(error){Radio::stopScan();Logger::write("ERROR","RAW RX Fehler: "+String(error));return false;}
   count=elapsed=0;resetStats();
+  if(useRmt){activeIdle=RFSettings::rmtIdleUs();activeFilter=RFSettings::rmtFilterUs();}
   pinMode(RF_GDO0,INPUT);
   portENTER_CRITICAL(&mux);
   head=tail=lost=edgeErrors=0;haveEdge=false;armed=!useRmt;
@@ -130,11 +139,13 @@ void stop(){
   Logger::write(error?"ERROR":"INFO","RAW Stop: Pulse="+String(s.count)+"; ISR Verlust="+String(s.dropped)+"; Flankenfehler="+String(s.edgeErrors)+"; ueberschrieben="+String(s.overwritten)+"; Bloecke="+String(blocks)+"; RF="+String(error));
   Logger::write("INFO","RAW Zeit: real="+String(s.wallUs/1000000.0,6)+" s; Intervalle="+String(s.capturedUs/1000000.0,6)+" s; Differenz="+String((double(s.wallUs)-double(s.capturedUs))/1000000.0,6)+" s");
   if(useRmt)Logger::write("INFO","RMT Bloecke: gueltig="+String(blocks)+"; leer="+String(emptyBlocks)+"; min="+String(minBlock)+"; max="+String(maxBlock)+"; Pulse <=2 us="+String(shortPulses));
+  if(useRmt){const double nominal=(double(blocks)+emptyBlocks)*activeIdle/1000000.0;Logger::write("INFO","RMT Diagnose: Blockdatensaetze="+String(blockRecords)+"; nicht gespeichert="+String(blockRecordDrops)+"; Idle Modell="+String(nominal,6)+" s; Rest="+String((double(s.wallUs)-double(s.capturedUs))/1000000.0-nominal,6)+" s");}
 }
 State state(){
   portENTER_CRITICAL(&mux);uint32_t drops=lost, errors=edgeErrors;portEXIT_CRITICAL(&mux);
-  return {running,count,drops,0,elapsed,error,errors,useRmt,blocks,emptyBlocks,minBlock,maxBlock,shortPulses,startedUs?((running?(uint64_t)esp_timer_get_time():stoppedUs)>=startedUs?(running?(uint64_t)esp_timer_get_time():stoppedUs)-startedUs:0):0,capturedUs};
+  return {running,count,drops,0,elapsed,error,errors,useRmt,blocks,emptyBlocks,minBlock,maxBlock,shortPulses,startedUs?((running?(uint64_t)esp_timer_get_time():stoppedUs)>=startedUs?(running?(uint64_t)esp_timer_get_time():stoppedUs)-startedUs:0):0,capturedUs,blockRecords,blockRecordDrops,activeIdle,activeFilter};
 }
+bool block(uint32_t index,Block& out){if(running||!blockCapture||index>=blockRecords)return false;out=blockCapture[index];return true;}
 bool pulse(uint32_t index,Pulse& out){
   if(running||!capture||index>=count)return false;
   out=capture[index];return true;
