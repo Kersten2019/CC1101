@@ -18,3 +18,15 @@ Build-System & Projektstruktur (PlatformIO):
 - Halte dich an die PlatformIO-Ordnerstruktur (`src/` für C/C++-Quelldateien, `include/` für Header, `lib/` für eigene Bibliotheken, `platformio.ini` für Build-Flags und Bibliotheksabhängigkeiten).
 - Bei Änderungen an der ESP-IDF-Konfiguration weise auf `pio run -t menuconfig` oder `sdkconfig.defaults` hin.
 
+## Git-Workflow & Versionskontrolle
+- Dieses Projekt wird über Git verwaltet. Prüfe vor größeren Umbauten den Status mit `git status` und `git branch`.
+- Lege bei größeren neuen Features oder experimentellen Umbauten auf Wunsch einen eigenen Feature-Branch an (z. B. `git checkout -b feature/hex-export`), statt direkt auf `main` zu arbeiten.
+- Führe niemals destruktive Git-Befehle wie `git reset --hard`, `git push --force` oder `git clean -fd` ohne ausdrückliche Bestätigung aus.
+- Erstelle saubere, kleinteilige Commits auf Englisch im Conventional-Commits-Format (z. B. `feat(web): add hex dump endpoint for sniffer`), sobald ein Teilbereich mit `pio run` erfolgreich kompiliert.
+
+
+## Dokumentation & README.md
+- Die Datei `README.md` im Projekt-Root dient als zentrales Entwicklungs- und Fortschrittsprotokoll.
+- Lies zu Beginn größerer Aufgaben kurz die `README.md`, um den bisherigen Stand und geplante Features zu kennen.
+- Aktualisiere die `README.md` nach jedem erfolgreich abgeschlossenen und mit `pio run` geprüften Feature oder Bugfix (unter einem Abschnitt wie `## Changelog / Fortschritt` mit Datum und kurzer Beschreibung der Änderung).
+- Nimm Änderungen an der `README.md` direkt mit in den jeweiligen Git-Commit auf.
