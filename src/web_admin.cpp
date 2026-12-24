@@ -3,6 +3,7 @@
 #include "logger.h"
 #include "scanner.h"
 #include "sniffer.h"
+#include "raw_analysis_page.h"
 #include <Preferences.h>
 #include <DNSServer.h>
 #include <ESPmDNS.h>
@@ -145,13 +146,20 @@ void setupWeb() {
     h+="<section><small>SYSTEM ONLINE</small><h2>Firmware "+htmlEscape(VERSION)+"</h2><p>IP: "+WiFi.localIP().toString()+"</p><p>CC1101: "+String(radioStatus==0?"OK":"Fehler")+" | LittleFS: "+String(fsOK?"OK":"Nicht bereit")+"</p></section>";
     h+="<a class='tile' href='/files'>LittleFS / Dateimanager<small>Speicher, Import und Export</small></a><a class='tile' href='/ota'>OTA Firmwareupdate<small>Neue Firmware installieren</small></a><a class='tile' href='/system'>Systeminformationen<small>WLAN, Funkchip und Speicher</small></a>";
     h+="<a class=\'tile\' href=\'/logs\'>Live-Konsole<small>Systemmeldungen und Diagnose</small></a>";
+    h+="<a class=\'tile\' href=\'/raw-analysis\'>RAW-Auswertung<small>Präambel, Pausen, BIN und HEX</small></a>";
+    sendPage(h);
+  });
+  web.on("/raw-analysis",HTTP_GET,[]{
+    if(!auth())return;
+    String h=pageHead("RAW-Auswertung");
+    h+=RawAnalysisPage::Html;
     sendPage(h);
   });
   web.on("/logs",HTTP_GET,[]{
     if(!auth())return;
     String h=pageHead("Live-Konsole");
     h+="<script>const clearToken=\'"+token+"\';</script>";
-    h+=R"HTML(<section><p id="logstatus">Live-Aktualisierung alle 500 ms</p><pre id="log" style="background:#101820;padding:12px;max-height:420px;overflow:auto" aria-live="off"></pre><button id="pause">Pause</button><button id="clear" class="remove">Log löschen</button><a class="download" href="/logs/download">Log herunterladen</a></section><section><h2>RF-Messdaten</h2><p id="rfstats">Messstatistik wird geladen …</p><a class="download" href="/logs/rf.csv">RSSI CSV herunterladen</a><h2>RAW-Sniffer</h2><p id="rawstats">Messstatistik wird geladen …</p><a class="download" href="/logs/raw.csv">RAW CSV herunterladen</a><a class="download" href="/logs/raw_blocks.csv">RMT Block-CSV herunterladen</a><p>Blockzeit: Abholzeit im Hauptloop, kein Hardware-Zeitstempel. Idle-Modell und Lücken sind Schätzwerte.</p><p>Vor dem Download die Aufnahme stoppen. Neue Aufnahme oder Neustart verwirft die jeweiligen RAM-Daten.</p></section><script>
+    h+=R"HTML(<section><p id="logstatus">Live-Aktualisierung alle 500 ms</p><pre id="log" style="background:#101820;padding:12px;max-height:420px;overflow:auto" aria-live="off"></pre><button id="pause">Pause</button><button id="clear" class="remove">Log löschen</button><a class="download" href="/logs/download">Log herunterladen</a></section><section><h2>RF-Messdaten</h2><p id="rfstats">Messstatistik wird geladen …</p><a class="download" href="/logs/rf.csv">RSSI CSV herunterladen</a><h2>RAW-Sniffer</h2><p id="rawstats">Messstatistik wird geladen …</p><a class="download" href="/logs/raw.csv">RAW CSV herunterladen</a><a class="back" href="/raw-analysis">RAW-Auswertung (BIN / HEX)</a><a class="download" href="/logs/raw_blocks.csv">RMT Block-CSV herunterladen</a><p>Blockzeit: Abholzeit im Hauptloop, kein Hardware-Zeitstempel. Idle-Modell und Lücken sind Schätzwerte.</p><p>Vor dem Download die Aufnahme stoppen. Neue Aufnahme oder Neustart verwirft die jeweiligen RAM-Daten.</p></section><script>
 let paused=false,busy=false,clearing=false,generation=0,revision='';
 const log=document.getElementById('log'), status=document.getElementById('logstatus'), button=document.getElementById('pause');
 async function refresh(){if(paused||busy||clearing)return;busy=true;const epoch=generation;try{const r=await fetch('/logs/data?rev='+encodeURIComponent(revision),{cache:'no-store'});if(r.status===204)return;if(!r.ok)throw Error();const text=await r.text();if(!paused&&epoch===generation){const follow=log.scrollHeight-log.scrollTop-log.clientHeight<30;revision=r.headers.get('X-Log-Revision')||'';log.textContent=text;if(follow)log.scrollTop=log.scrollHeight;status.textContent='Live - Aktualisierung alle 500 ms';}}catch(e){if(!paused)status.textContent='Verbindung unterbrochen';}finally{busy=false;}}

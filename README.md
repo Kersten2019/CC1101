@@ -1,4 +1,4 @@
-# T-Embedded CC1101 – 0.3.0-alpha.2
+# T-Embedded CC1101 – 0.5.0-alpha.1
 
 LilyGO T-Embed CC1101, PlatformIO / Arduino. Portrait 170x320, 433.92 MHz radio initialization and receive-only RSSI scanner, no SD.
 
@@ -39,3 +39,6 @@ Same receive-only sweep engine as Scanner. Latest RSSI per bin (green), maximum 
 
 ## Scan profiles
 Scanner and Spectrum share the NVS profile (rfscan/profile): Breit 433.050–434.790 MHz, Schmal 433.720–434.120 MHz, Fokus 433.820–434.020 MHz, Fest 433.920 MHz. Select Profil and press to cycle; changing profile stops reception and clears measurements. Fixed mode tunes once and continuously samples RSSI; no sweep count. Build and hardware tests pending.
+
+## Changelog / Fortschritt
+- 2026-12-25 (0.5.0-alpha.1): Separate RAW-Auswertung im Webinterface. Nach Messende lädt der Browser das vorhandene RAW-CSV und quantisiert die gemessenen Pegelintervalle mit einstellbarer Symbolzeit (Vorgabe 400 µs aus der URH-Referenz, optional experimentelle Schätzung) und Pausengrenze (Vorgabe 8 Symbole). Alternierende Präambeln ab 12 Bit, explizit gemessene LOW-Pausen und nachfolgende BIN-/HEX-Bitfolgen werden getrennt dargestellt; HEX rechts auf volle Stellen ergänzt, exakte Bitlänge erhalten. Kein Auffüllen von RMT-Blocklücken, keine Protokollvalidierung. Wiederholungen werden in der Anzeige gruppiert, einzelne Zeitinformationen bleiben im Browser-RAM verfügbar. Keine dauerhafte Speicherung; keine Änderungen an der Erfassung oder TFT-Anzeige. JavaScript-Tests: `node tests/raw_analysis.test.js`; erfolgreiche Ausführung. PlatformIO (`pio run`) und Hardwaretest noch ausstehend.
