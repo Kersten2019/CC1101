@@ -16,7 +16,7 @@
 #include "signal_catalog_nav.h"
 #include "tx_timing_test.h"
 
-constexpr char VERSION[] = "0.6.0-alpha.7";
+constexpr char VERSION[] = "0.6.0-alpha.8";
 RotaryEncoder encoder(ENC_A, ENC_B, RotaryEncoder::LatchMode::TWO03);
 bool fsOK=false;
 int radioStatus=-1, page=-1, selected=0, firstVisible=0;
@@ -72,6 +72,10 @@ void loop() {
       settingsRow=SignalCatalogNav::move(settingsRow,delta,SignalCatalog::count());
       render();
     }else if(page==Display::RemoteDetailPage){
+      const auto* e=SignalCatalog::entry(settingsRow);
+      const int last=e&&e->summaryCached&&e->groupCount?int(e->groupCount)-1:0;
+      remoteAction=constrain(remoteAction+(int)delta,0,last);render();
+    }else if(page==Display::DiagnosticsPage){
       remoteAction=constrain(remoteAction+(int)delta,0,2);render();
     }else if((page==1||page==3)){
       if(profileDraft>=0)profileDraft=((profileDraft-(int)delta)%4+4)%4;
@@ -108,16 +112,15 @@ void loop() {
     if(stableKey==LOW) {
       if(page==0){
         page=settingsRow<SignalCatalog::count()?Display::RemoteDetailPage:-1;
-        remoteAction=2;remoteTestResult=TxTimingTest::NoResult;
+        remoteAction=0;
       }else if(page==Display::RemoteDetailPage){
-        if(remoteAction==2)page=0;
-        else{
-          const auto* e=SignalCatalog::entry(settingsRow);
-          if(Sniffer::state().running||Scanner::state().running)remoteTestResult=ESP_ERR_INVALID_STATE;
-          else if(remoteAction==1)remoteTestResult=Radio::testReference();
-          else if(e&&TxTimingTest::eligible(e->frequencyHz,e->ook,e->bitTenths))remoteTestResult=Radio::testTiming(e->bitTenths);
-          else remoteTestResult=ESP_ERR_INVALID_ARG;
-        }
+        page=0;
+      }else if(page==Display::DiagnosticsPage){
+        if(remoteAction==2)page=-1;
+        else if(Sniffer::state().running||Scanner::state().running)remoteTestResult=ESP_ERR_INVALID_STATE;
+        else if(remoteAction==1)remoteTestResult=Radio::testReference();
+        else remoteTestResult=Radio::testTiming(4000);
+      }
       }else if((page==1||page==3)){
         if(scannerRow==0){if(Scanner::state().running)Scanner::stop();else Scanner::start();}
         else if(scannerRow==1)Scanner::resetPeak();
@@ -152,7 +155,8 @@ void loop() {
         else if(settingsRow==2){EncoderLED::save();page=6;settingsRow=0;}
         else settingsEditing=true;
       }else{
-        page=page==-1?selected:-1;
+        page=page==-1?(selected==Display::DiagnosticsMenuIndex?Display::DiagnosticsPage:selected):-1;
+        if(page==Display::DiagnosticsPage){remoteAction=2;remoteTestResult=TxTimingTest::NoResult;}
         if(page==0||page==6||page==7||page==Display::RFPage){settingsRow=0;settingsEditing=false;}
         if(page==1||page==2||page==3){scannerRow=0;profileDraft=-1;}
       }

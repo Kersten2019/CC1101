@@ -1,4 +1,4 @@
-# T-Embedded CC1101 – 0.6.0-alpha.7
+# T-Embedded CC1101 – 0.6.0-alpha.8
 
 LilyGO T-Embed CC1101, PlatformIO / Arduino. Portrait 170x320, 433.92 MHz radio initialization and receive-only RSSI scanner, no SD.
 
@@ -60,3 +60,5 @@ Scanner and Spectrum share the NVS profile (rfscan/profile): Breit 433.050–434
 - 2026-12-25 (0.6.0-alpha.6): HF-Timingtest mit fünf identischen fest definierten Testblöcken (je acht HIGH/LOW-Paare), 200 ms Mindestpause im Standby und -10 dBm Ausgangsleistung. Logmeldungen für Start, einzelne Blöcke und Ende inkl. Rückgabecode; nominell 832 ms bei 400 us Symbolzeit, zusätzlich Umschalt- und Log-Zeit. Keine Änderung des Empfangs oder RFS-Formats, keine Übertragung aufgezeichneter Nutzdaten. Portabler Test bestanden; Firmware-Build und HF-Hardwaretest ausstehend.
 
 - 2026-12-26 (0.6.0-alpha.7): Separater synthetischer OOK-Referenztest mit fixer Symbolzeit 400 us, 15 alternierenden Präambelbits, 4400 us LOW, 21 synthetischen Datenbits (HEX 9BA338 mit drei Padding-Bits) und 6400 us LOW. Drei zusammenhängende Referenzzyklen je Block, drei Blöcke mit 200 ms Standby-Pause; 25,2 ms je Zyklus, -10 dBm. Kein Zugriff auf Nutzdaten der RFS-Datei; bisheriger Timingtest und Empfang unverändert. Softwaretests für Timing und RAW-Analyse; Hardwaretest ausstehend.
+
+- 2026-12-26 (0.6.0-alpha.8): CRC32-Prüfung aller aufgenommenen Katalogeinträge beim Start und nach Dateiverwaltungsänderungen; bis 256 KiB PSRAM-Cache für kompakte Analysegruppen, keine RAW-Nutzdaten im RAM-Index. Bei Cachelimit weiterhin geprüfte Metadaten und Gesamtstatistik, Analyse im WebIF verfügbar. TFT zeigt Gruppen, Bitlänge und Zahl strukturell begrenzter Beobachtungen (Präambel und Endpause, keine Protokollvalidierung), HEX/BIN weiterhin nur WebIF. Beide feste HF-Testfunktionen jetzt unter eigenem Menüpunkt HF-Diagnose, jeweils 400 us. RFS-Dateiformat unverändert; portable Tests, Firmware-Build und Hardwaretest ausstehend.
