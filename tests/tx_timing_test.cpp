@@ -16,4 +16,9 @@ int main(){
   assert(burstUs(400)==6400);
   assert(nominalTestUs(400)==832000);
   assert(nominalTestUs(1000)==880000);
+  assert(ReferencePairs==14 && ReferenceItems==42);
+  assert(ReferenceFrame[7].low==11 && ReferenceFrame[13].low==16);
+  assert(referenceFrameUs()==25200);
+  assert(ReferenceFrames==3 && ReferenceBursts==3);
+  assert(referenceFrameUs()*ReferenceFrames==75600);
 }

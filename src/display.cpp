@@ -130,11 +130,12 @@ void render(const char* version,int page,int selected,int firstVisible,bool fsOK
         drawUI(tft,String("Symbol: ")+String(entry->bitTenths/10.0,1)+" us",8,184,TFT_WHITE,TFT_BLACK);
         const bool eligible=TxTimingTest::eligible(entry->frequencyHz,entry->ook,entry->bitTenths);
         if(remoteTestResult!=TxTimingTest::NoResult)
-          drawUI(tft,remoteTestResult==0?String("Timingtest OK"):String("Fehler: ")+String(remoteTestResult),8,209,remoteTestResult==0?TFT_GREEN:TFT_RED,TFT_BLACK);
-        for(int i=0;i<2;i++){
-          int y=229+25*i;uint16_t bg=remoteAction==i?TFT_DARKGREEN:0x18E3;
-          tft.fillRoundRect(4,y,158,23,4,bg);
-          drawUI(tft,i==0?(eligible?"HF-Timingtest":"Test nicht verfügbar"):"Zurück",8,y+5,(i==0&&!eligible)?TFT_LIGHTGREY:TFT_WHITE,bg);
+          drawUI(tft,remoteTestResult==0?String("Test OK"):String("Fehler: ")+String(remoteTestResult),8,202,remoteTestResult==0?TFT_GREEN:TFT_RED,TFT_BLACK);
+        const char* labels[]={eligible?"HF-Timingtest":"Timingtest n. verf.","Referenztest 400 us","Zurück"};
+        for(int i=0;i<3;i++){
+          int y=221+21*i;uint16_t bg=remoteAction==i?TFT_DARKGREEN:0x18E3;
+          tft.fillRoundRect(4,y,158,20,4,bg);
+          drawUI(tft,labels[i],8,y+3,(i==0&&!eligible)?TFT_LIGHTGREY:TFT_WHITE,bg);
         }
       }else drawUI(tft,"Nicht verfügbar",8,84,TFT_YELLOW,TFT_BLACK);
     } else if(page==1) {

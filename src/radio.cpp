@@ -73,11 +73,14 @@ int stopScan(){Sync::Guard lock(Sync::spi);
   if(rc)return rc;
   return device.standby();
 }
-int testTiming(uint32_t bitTenths){
+namespace {
+int runFixedTest(uint16_t us,bool reference){
   Sync::Guard lock(Sync::spi);
   if(initStatus)return initStatus;
-  const uint16_t us=TxTimingTest::symbolUs(bitTenths);
   if(!us)return ESP_ERR_INVALID_ARG;
+  const unsigned itemCount=reference?TxTimingTest::ReferenceItems:TxTimingTest::Pairs;
+  const unsigned burstCount=reference?TxTimingTest::ReferenceBursts:TxTimingTest::Bursts;
+  const String label=reference?"RMT TX Referenztest":"RMT TX Timingtest";
   // ESP32-S3: TX channels 0..3, RAW RX uses channel 4.
   constexpr rmt_channel_t channel=RMT_CHANNEL_2;
   int rc=device.standby();
@@ -97,18 +100,22 @@ int testTiming(uint32_t bitTenths){
   }
   unsigned completed=0;
   const int64_t startUs=esp_timer_get_time();
-  Logger::write("INFO",String("RMT TX Timingtest Start: ")+String(us)+" us; Paare="+String(TxTimingTest::Pairs)+"; Bloecke="+String(TxTimingTest::Bursts)+"; Pause="+String(TxTimingTest::GapMs)+" ms; Leistung="+String(TxTimingTest::PowerDbm)+" dBm");
+  Logger::write("INFO",label+" Start: "+String(us)+" us; Paare="+String(itemCount)+"; Bloecke="+String(burstCount)+"; Pause="+String(TxTimingTest::GapMs)+" ms; Leistung="+String(TxTimingTest::PowerDbm)+" dBm");
   if(!rc){
     // Fixed laboratory timing pattern only; never recorded bits.
-    rmt_item32_t items[TxTimingTest::Pairs]={};
-    for(auto& item:items){item.level0=1;item.duration0=us;item.level1=0;item.duration1=us;}
-    for(unsigned i=0;i<TxTimingTest::Bursts && !rc;i++){
+    rmt_item32_t items[TxTimingTest::ReferenceItems]={};
+    for(unsigned i=0;i<itemCount;i++){
+      const TxTimingTest::Pair pair=reference?TxTimingTest::ReferenceFrame[i%TxTimingTest::ReferencePairs]:TxTimingTest::Pair{1,1};
+      items[i].level0=1;items[i].duration0=us*pair.high;
+      items[i].level1=0;items[i].duration1=us*pair.low;
+    }
+    for(unsigned i=0;i<burstCount && !rc;i++){
       rc=device.transmitDirectAsync();
       if(!rc){
         delay(2);
-        Logger::write("INFO","RMT TX Timingtest Block "+String(i+1));
-        rc=rmt_write_items(channel,items,TxTimingTest::Pairs,false);
-        if(!rc)rc=rmt_wait_tx_done(channel,pdMS_TO_TICKS(100));
+        Logger::write("INFO",label+" Block "+String(i+1));
+        rc=rmt_write_items(channel,items,itemCount,false);
+        if(!rc)rc=rmt_wait_tx_done(channel,pdMS_TO_TICKS(150));
       }
       if(rc)rmt_tx_stop(channel);
       // Radio remains in standby during the inter-burst gap.
@@ -116,7 +123,7 @@ int testTiming(uint32_t bitTenths){
       if(!rc)rc=idle;
       if(rc)break;
       ++completed;
-      if(i+1<TxTimingTest::Bursts)delay(TxTimingTest::GapMs);
+      if(i+1<burstCount)delay(TxTimingTest::GapMs);
     }
   }
   if(installed)rmt_tx_stop(channel);
@@ -131,8 +138,10 @@ int testTiming(uint32_t bitTenths){
     const int restore=device.setOOK(RFSettings::ook());
     if(!rc)rc=restore;
   }
-  Logger::write(rc?"ERROR":"INFO",String("RMT TX Timingtest Ende: Bloecke=")+String(completed)+"/"+String(TxTimingTest::Bursts)+"; Dauer="+String((unsigned long)((esp_timer_get_time()-startUs)/1000))+" ms; Ergebnis="+String(rc));
+  Logger::write(rc?"ERROR":"INFO",label+" Ende: Bloecke="+String(completed)+"/"+String(burstCount)+"; Dauer="+String((unsigned long)((esp_timer_get_time()-startUs)/1000))+" ms; Ergebnis="+String(rc));
   return rc;
 }
-
+}
+int testTiming(uint32_t bitTenths){return runFixedTest(TxTimingTest::symbolUs(bitTenths),false);}
+int testReference(){return runFixedTest(TxTimingTest::ReferenceSymbolUs,true);}
 }

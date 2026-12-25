@@ -87,6 +87,19 @@ assert.equal(run("buildArchiveSummary(serialFrames.records,'matched',23).split('
 assert.equal(run("buildArchiveSummary(serialFrames.records,'matched',23).split(',')[4]"),'2');
 assert.equal(run("buildArchiveSummary(serialFrames.records,'matched',23).split(',')[12]"),'1');
 assert.equal(run("buildArchiveSummary(serialFrames.records,'matched',24)"),'');
+// Synthetic firmware laboratory reference, not a captured transmission.
+run(`const refPairs=[[1,1],[1,1],[1,1],[1,1],[1,1],[1,1],[1,1],[1,11],[1,2],[2,1],[3,1],[1,3],[2,2],[3,16]];
+const refPulses=Array.from({length:3},()=>refPairs.flatMap(([h,l])=>[{duration:h*400,level:1,start:false},{duration:l*400,level:0,start:false}])).flat();
+refPulses[0].start=true;
+const refAnalysis=analyse(refPulses,400,8);`);
+assert.equal(run('refAnalysis.records.length'),6);
+assert.equal(run('refAnalysis.records[0].bits.length'),15);
+assert.equal(run('refAnalysis.records[0].pauseAfterUs'),4400);
+assert.equal(run('refAnalysis.records[1].bits.length'),21);
+assert.equal(run('refAnalysis.records[1].hex'),'9BA338');
+assert.equal(run('refAnalysis.records[1].pauseAfterUs'),6400);
+assert.equal(run('refAnalysis.records[1].cycleUs'),25200);
+assert.equal(run("summarizeRecords(refAnalysis.records,'matched',15).rows.find(r=>r.preamble).count"),3);
 // Saving must refer to the loaded capture generation and last applied analysis.
 (async()=>{
   let expectedRaw='1';
