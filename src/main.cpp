@@ -16,7 +16,7 @@
 #include "signal_catalog_nav.h"
 #include "tx_timing_test.h"
 
-constexpr char VERSION[] = "0.6.0-alpha.8";
+constexpr char VERSION[] = "0.6.0-alpha.9";
 RotaryEncoder encoder(ENC_A, ENC_B, RotaryEncoder::LatchMode::TWO03);
 bool fsOK=false;
 int radioStatus=-1, page=-1, selected=0, firstVisible=0;
@@ -120,7 +120,6 @@ void loop() {
         else if(Sniffer::state().running||Scanner::state().running)remoteTestResult=ESP_ERR_INVALID_STATE;
         else if(remoteAction==1)remoteTestResult=Radio::testReference();
         else remoteTestResult=Radio::testTiming(4000);
-      }
       }else if((page==1||page==3)){
         if(scannerRow==0){if(Scanner::state().running)Scanner::stop();else Scanner::start();}
         else if(scannerRow==1)Scanner::resetPeak();
