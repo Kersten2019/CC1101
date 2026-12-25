@@ -11,6 +11,8 @@ constexpr char Html[] = R"HTML(
 <input id="bitUs" type="number" min="10" max="2000" step="0.1" value="400" placeholder="Automatisch" style="width:100%">
 <label for="gapSymbols">Pause ab (Symbolzeiten)</label>
 <input id="gapSymbols" type="number" min="3" max="100" step="1" value="8" style="width:100%">
+<label for="tolerancePercent">Pulstoleranz (% einer Symbolzeit)</label>
+<input id="tolerancePercent" type="number" min="5" max="49" step="1" value="25" style="width:100%">
 <button id="analyseRaw" disabled>Auswerten</button>
 <label for="viewMode">Ansicht</label>
 <select id="viewMode" style="width:100%;padding:12px;margin:8px 0;border-radius:8px">
@@ -22,6 +24,7 @@ constexpr char Html[] = R"HTML(
 <input id="expectedPreamble" type="number" min="12" max="128" step="1" value="23" style="width:100%">
 <p>Experimentelle Pegel-Bitfolge, kein verifiziertes Protokolltelegramm. Alternierende Präambeln ab 12 Bit und gemessene LOW-Pausen werden getrennt angezeigt. HEX wird wie in URH rechts mit Nullen auf volle Stellen ergänzt; die angezeigte Bitlänge bleibt unverändert. Messlücken werden nicht aufgefüllt. Zykluszeit wird nur zwischen zusammenhängend gemessenen Präambeln gleicher Bitfolge angezeigt. Der Ansichtsfilter ändert keine RAW-Daten.</p>
 </section>
+<section><h2>Pulsstatistik</h2><p id="pulseSummary">Keine Auswertung.</p><details><summary>Pulsbreiten-Histogramm (alle RAW-Pulse)</summary><small>HIGH: grün, LOW: blau</small><div id="pulseHistogram"></div></details></section>
 <section><h2>Ergebnisse</h2><p id="analysisSummary">Keine Auswertung.</p><div id="analysisResults"></div></section>
 <script>
 'use strict';
@@ -38,11 +41,11 @@ function parseRaw(csv){
     return {time,duration,level,start:!!start};
   });
 }
-function runLength(duration,bitUs){
+function runLength(duration,bitUs,tolerance=TOLERANCE){
   const n=Math.round(duration/bitUs);
-  return n>=1&&n<=MAX_RUN&&Math.abs(duration-n*bitUs)<=TOLERANCE*bitUs?n:0;
+  return n>=1&&n<=MAX_RUN&&Math.abs(duration-n*bitUs)<=tolerance*bitUs?n:0;
 }
-function estimateBitTime(pulses){
+function estimateBitTime(pulses,tolerance=TOLERANCE){
   // Fit a common time unit to a bounded, evenly spaced sample of intervals.
   const sample=[], stride=Math.max(1,Math.ceil(pulses.length/1024));
   for(let i=0;i<pulses.length;i+=stride){const d=pulses[i].duration;if(d>=10&&d<=64000)sample.push(d);}
@@ -50,12 +53,33 @@ function estimateBitTime(pulses){
   let best=null;
   for(let t=10;t<=2000;t++){
     let matched=0,single=0,error=0;
-    for(const d of sample){const n=runLength(d,t);if(n){matched++;if(n===1)single++;error+=Math.abs(d-n*t)/t;}}
+    for(const d of sample){const n=runLength(d,t,tolerance);if(n){matched++;if(n===1)single++;error+=Math.abs(d-n*t)/t;}}
     if(matched<sample.length*0.6||single<8)continue;
     const score=(matched+0.1*single-0.2*error)/sample.length;
     if(!best||score>=best.score)best={bitUs:t,score,coverage:matched/sample.length};
   }
   return best;
+}
+function pulseStatistics(pulses,bitUs,gapSymbols,tolerance){
+  const step=Math.max(1,Math.round(bitUs/20)), bins=Array.from({length:80},()=>({high:0,low:0}));
+  const overflow={high:0,low:0}, singles=[];
+  let accepted=0,rejected=0,gaps=0,errorSum=0;
+  for(const p of pulses){
+    const b=bins[Math.floor(p.duration/step)]||overflow;
+    b[p.level?'high':'low']++;
+    if(p.level===0&&p.duration>=gapSymbols*bitUs){gaps++;continue;}
+    const n=runLength(p.duration,bitUs,tolerance);
+    if(!n){rejected++;continue;}
+    accepted++;errorSum+=Math.abs(p.duration-n*bitUs);
+    if(n===1)singles.push(p.duration);
+  }
+  singles.sort((a,b)=>a-b);
+  function percentile(q){
+    if(!singles.length)return null;
+    const i=(singles.length-1)*q,lo=Math.floor(i),hi=Math.ceil(i);
+    return singles[lo]+(singles[hi]-singles[lo])*(i-lo);
+  }
+  return {step,bins,overflow,accepted,rejected,gaps,singleCount:singles.length,median:percentile(0.5),q25:percentile(0.25),q75:percentile(0.75),meanError:accepted?errorSum/accepted:null};
 }
 function bitsToHex(bits){
   const padded=bits.padEnd(Math.ceil(bits.length/4)*4,'0');
@@ -79,18 +103,20 @@ function summarizeRecords(records, mode='all', expected=23){
     let row=known.get(key);
     if(row)row.count++;
     else if(rows.length<MAX_ROWS){
-      row={block:rec.block,first:rec.first,bits:rec.bits,hex:rec.hex,kind:rec.kind,preamble:rec.preamble,count:1,termination:rec.termination};
+      row={block:rec.block,first:rec.first,bits:rec.bits,hex:rec.hex,kind:rec.kind,preamble:rec.preamble,count:1,termination:rec.termination,pulseCount:0,errorSum:0,maxError:0,invalidEnds:0};
       rows.push(row);known.set(key,row);
     }else {omitted++;continue;}
+    row.pulseCount+=rec.pulseCount;row.errorSum+=rec.errorSum;row.maxError=Math.max(row.maxError,rec.maxError);if(rec.termination==='invalid')row.invalidEnds++;
     addRange(row,'pauseBefore',rec.pauseBeforeUs);
     addRange(row,'pauseAfter',rec.pauseAfterUs);
     addRange(row,'cycle',rec.cycleUs);
   }
   return {rows,filtered,omitted};
 }
-function analyse(pulses,bitUs,gapSymbols=8){
+function analyse(pulses,bitUs,gapSymbols=8,tolerance=TOLERANCE){
   let block=-1,bits='',length=0,first=0,firstUs=0,elapsedUs=0,rejected=0,segments=0,oversized=0,pending=null,previousData=null;
   const records=[];
+  let pulseCount=0,errorSum=0,maxError=0;
   function flush(termination,end,pauseAfter=null){
     const alternating=length>=12&&length<=MAX_BITS&&/^(?:01)+0?$|^(?:10)+1?$/.test(bits);
     const preamble=!pending&&alternating&&pauseAfter!==null;
@@ -99,7 +125,7 @@ function analyse(pulses,bitUs,gapSymbols=8){
       segments++;
       if(length>MAX_BITS)oversized++;
       else {
-        rec={kind:preamble?'Präambel':pending?'Bitfolge nach Präambel':'Pegel-Bitfolge',block,first,end,firstUs,bits,hex:bitsToHex(bits),bitUs,preamble:pending?pending.bits:null,preambleFirst:pending?pending.first:null,preambleStartUs:pending?pending.startUs:null,pauseBeforeUs:pending?pending.pause:null,pauseAfterUs:pauseAfter,termination,cycleUs:null};
+        rec={kind:preamble?'Präambel':pending?'Bitfolge nach Präambel':'Pegel-Bitfolge',block,first,end,firstUs,bits,hex:bitsToHex(bits),bitUs,preamble:pending?pending.bits:null,preambleFirst:pending?pending.first:null,preambleStartUs:pending?pending.startUs:null,pauseBeforeUs:pending?pending.pause:null,pauseAfterUs:pauseAfter,termination,cycleUs:null,pulseCount,errorSum,maxError};
         records.push(rec);
       }
     }
@@ -110,7 +136,7 @@ function analyse(pulses,bitUs,gapSymbols=8){
     }
     previousData=rec&&rec.preamble&&termination==='gap'?rec:null;
     pending=preamble?{bits,first,startUs:firstUs,pause:pauseAfter}:null;
-    bits='';length=0;
+    bits='';length=0;pulseCount=0;errorSum=0;maxError=0;
   }
   for(let i=0;i<pulses.length;i++){
     const p=pulses[i],startUs=elapsedUs;
@@ -118,9 +144,10 @@ function analyse(pulses,bitUs,gapSymbols=8){
     if(i===0||p.start){flush('block',i);block++;previousData=null;}
     // Use observed LOW intervals only; never join across RMT block boundaries.
     if(p.level===0&&p.duration>=gapSymbols*bitUs){flush('gap',i,p.duration);continue;}
-    const n=runLength(p.duration,bitUs);
+    const n=runLength(p.duration,bitUs,tolerance);
     if(!n){flush('invalid',i);rejected++;continue;}
     if(!length){first=i;firstUs=startUs;}
+    const error=Math.abs(p.duration-n*bitUs);pulseCount++;errorSum+=error;maxError=Math.max(maxError,error);
     length+=n;
     if(length<=MAX_BITS)bits+=String(p.level).repeat(n);
   }
@@ -132,17 +159,41 @@ function renderAnalysis(){
   lastAnalysis=null;lastConfig=null;
   el('analysisResults').replaceChildren();
   el('analysisSummary').textContent='Keine Auswertung.';
+  el('pulseSummary').textContent='Keine Auswertung.';el('pulseHistogram').replaceChildren();
   if(!rawPulses)return;
+  const percent=Number(el('tolerancePercent').value);
+  if(!Number.isInteger(percent)||percent<5||percent>49){el('analysisSummary').textContent='Pulstoleranz muss zwischen 5 und 49 % liegen.';return;}
+  const tolerance=percent/100;
   const input=el('bitUs').value.trim();
-  const estimate=input===''?estimateBitTime(rawPulses):null;
+  const estimate=input===''?estimateBitTime(rawPulses,tolerance):null;
   const bitUs=input===''?(estimate&&estimate.bitUs):Number(input);
   if(!Number.isFinite(bitUs)||bitUs<10||bitUs>2000){el('analysisSummary').textContent=input===''?'Keine eindeutige Bitzeit schätzbar. Bitzeit manuell eingeben.':'Bitzeit muss zwischen 10 und 2000 µs liegen.';return;}
   const gapSymbols=Number(el('gapSymbols').value);
   if(!Number.isInteger(gapSymbols)||gapSymbols<3||gapSymbols>100){el('analysisSummary').textContent='Pausengrenze muss zwischen 3 und 100 Symbolen liegen.';return;}
-  const result=analyse(rawPulses,bitUs,gapSymbols);lastAnalysis=result;lastConfig={bitUs,estimate,gapSymbols};
-  renderResults(result,bitUs,estimate,gapSymbols);
+  const result=analyse(rawPulses,bitUs,gapSymbols,tolerance);lastAnalysis=result;lastConfig={bitUs,estimate,gapSymbols,tolerance};
+  renderPulseStatistics(pulseStatistics(rawPulses,bitUs,gapSymbols,tolerance),bitUs,tolerance);
+  renderResults(result,bitUs,estimate,gapSymbols,tolerance);
 }
-function renderResults(result,bitUs,estimate,gapSymbols){
+function renderPulseStatistics(stats,bitUs,tolerance){
+  const count=stats.accepted+stats.rejected, pct=count?(100*stats.accepted/count).toFixed(1)+' %':'n/a';
+  const measured=stats.singleCount>=8?stats.median.toFixed(1)+' µs (mittlere 50 %: '+stats.q25.toFixed(1)+'–'+stats.q75.toFixed(1)+' µs; '+stats.singleCount+' Pulse; Abweichung zur Vorgabe: '+((stats.median/bitUs-1)*100).toFixed(2)+' %)' :'nicht ausreichend passende Einzelsymbole ('+stats.singleCount+')';
+  el('pulseSummary').textContent='Eingestellt: '+bitUs+' µs | Toleranz: ±'+Math.round(tolerance*100)+' % | Gemessene Einzelsymbol-Pulsdauer (Median): '+measured+' | Passend: '+stats.accepted+' von '+count+' Pulsen ('+pct+') | Separat erkannte LOW-Pausen: '+stats.gaps+' | Mittlerer absoluter Pulsfehler: '+(stats.meanError===null?'n/a':stats.meanError.toFixed(1)+' µs')+'. Die Statistik umfasst alle RAW-Signale; der Median ist auf Pulse nahe der eingestellten Symbolzeit beschränkt und wird nicht automatisch übernommen.';
+  const container=el('pulseHistogram');container.replaceChildren();
+  const buckets=stats.bins.map((b,i)=>({...b,label:(i*stats.step)+'–'+((i+1)*stats.step-1)+' µs'}));
+  buckets.push({...stats.overflow,label:'≥ '+(stats.step*stats.bins.length)+' µs'});
+  const max=Math.max(1,...buckets.map(b=>b.high+b.low));
+  for(const b of buckets){
+    if(!b.high&&!b.low)continue;
+    const item=document.createElement('div');item.style.margin='9px 0';
+    const text=document.createElement('small');text.textContent=b.label+' | HIGH: '+b.high+' | LOW: '+b.low;
+    const bar=document.createElement('div');bar.style.height='10px';bar.style.display='flex';bar.style.background='#34434e';bar.style.borderRadius='4px';bar.style.overflow='hidden';
+    for(const [count,color] of [[b.high,'#75e0b0'],[b.low,'#6594c8']]){
+      const cell=document.createElement('div');cell.style.width=(100*count/max)+'%';cell.style.background=color;bar.append(cell);
+    }
+    item.append(text,bar);container.append(item);
+  }
+}
+function renderResults(result,bitUs,estimate,gapSymbols,tolerance=TOLERANCE){
   const expected=Number(el('expectedPreamble').value);
   el('analysisResults').replaceChildren();
   if(!Number.isInteger(expected)||expected<12||expected>128){el('analysisSummary').textContent='Präambellänge muss zwischen 12 und 128 Bit liegen.';return;}
@@ -159,11 +210,12 @@ function renderResults(result,bitUs,estimate,gapSymbols){
     title.textContent=row.kind+' | '+row.bits.length+' Bit | '+row.count+'×'+status+' | Block '+row.block+' | Puls '+row.first;
     const data=document.createElement('pre');
     data.textContent=(row.preamble?'Präambel: '+bitsToHex(row.preamble)+' ('+row.preamble.length+' Bit)\nPause davor: '+pauseText(row.pauseBefore)+'\n':'')+'HEX: '+row.hex+'\nBIN: '+row.bits+'\nPause danach: '+pauseText(row.pauseAfter)+(row.preamble?'\nZykluszeit: '+(row.cycle?pauseText(row.cycle)+' ('+row.cycle.count+'× gemessen)':'nicht gemessen'):'');
-    card.append(title,data);el('analysisResults').append(card);
+    const quality=document.createElement('small');quality.textContent='Passende Pulse: '+row.pulseCount+' | Mittlere Abweichung: '+(row.pulseCount?(row.errorSum/row.pulseCount).toFixed(1):'n/a')+' µs | Max.: '+row.maxError.toFixed(1)+' µs | Abschnitte mit Abbruch an nicht passendem Puls: '+row.invalidEnds;
+    card.append(title,data,quality);el('analysisResults').append(card);
   }
   if(!grouped.rows.length)el('analysisResults').textContent='Keine Abschnitte in dieser Ansicht.';
 }
-function refreshView(){if(lastAnalysis&&lastConfig)renderResults(lastAnalysis,lastConfig.bitUs,lastConfig.estimate,lastConfig.gapSymbols);}
+function refreshView(){if(lastAnalysis&&lastConfig)renderResults(lastAnalysis,lastConfig.bitUs,lastConfig.estimate,lastConfig.gapSymbols,lastConfig.tolerance);}
 el('viewMode').onchange=refreshView;
 el('expectedPreamble').onchange=refreshView;
 el('analyseRaw').onclick=renderAnalysis;
@@ -182,4 +234,5 @@ el('loadRaw').onclick=async()=>{
 };
 </script>)HTML";
 }
+
 

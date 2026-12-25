@@ -5,7 +5,7 @@ const vm=require('node:vm');
 const html=fs.readFileSync('include/raw_analysis_page.h','utf8');
 const script=html.match(/<script>([\s\S]*?)<\/script>/)[1];
 const elements=new Map();
-const element=()=>({value:'',disabled:false,children:[],replaceChildren(){this.children=[]},append(...children){this.children.push(...children)}});
+const element=()=>({value:'',disabled:false,style:{},children:[],replaceChildren(){this.children=[]},append(...children){this.children.push(...children)}});
 const context=vm.createContext({document:{getElementById(id){if(!elements.has(id))elements.set(id,element());return elements.get(id)},createElement:element}});
 vm.runInContext(script,context);
 const run=code=>vm.runInContext(code,context);
@@ -57,12 +57,31 @@ assert.equal(run("analyse([...pre,gap,...payload],400).records[1].termination"),
 assert.equal(run("summarizeRecords(serialFrames.records,'matched',23).rows.find(r=>r.preamble).cycle.count"),1);
 assert.equal(run("summarizeRecords(serialFrames.records,'matched',23).rows.find(r=>r.preamble).cycle.min"),23*400+4456+16*400+17705);
 assert.equal(run("serialFrames.records.length"),4);
-run(`el('bitUs').value='400';el('gapSymbols').value='8';el('viewMode').value='matched';el('expectedPreamble').value='23';rawPulses=[...pre,gap,...payload,{duration:17705,level:0,start:false}];renderAnalysis();`);
+run(`el('tolerancePercent').value='25';el('bitUs').value='400';el('gapSymbols').value='8';el('viewMode').value='matched';el('expectedPreamble').value='23';rawPulses=[...pre,gap,...payload,{duration:17705,level:0,start:false}];renderAnalysis();`);
 assert.equal(run("el('analysisResults').children.length"),2);
 assert.match(run("el('analysisResults').children[1].children[1].textContent"),/Pause davor: 4456 µs/);
 assert.match(run("el('analysisResults').children[1].children[1].textContent"),/11.14 Symbole/);
 run("el('expectedPreamble').value='24';refreshView();");
 assert.equal(run("el('analysisResults').children.length"),0);
 assert.equal(run('lastAnalysis.records.length'),2);
+// Histogram includes every raw pulse; LOW gaps are counted separately for fit.
+run('const sampleStats=pulseStatistics([{duration:394,level:1},{duration:406,level:0},{duration:800,level:1},{duration:4456,level:0},{duration:150,level:0}],400,8,0.25)');
+assert.equal(run('sampleStats.accepted'),3);
+assert.equal(run('sampleStats.rejected'),1);
+assert.equal(run('sampleStats.gaps'),1);
+assert.equal(run('sampleStats.median'),400);
+assert.equal(run('sampleStats.meanError'),4);
+assert.equal(run('sampleStats.overflow.low'),1);
+assert.equal(run('sampleStats.bins.reduce((n,b)=>n+b.high+b.low,0)+sampleStats.overflow.high+sampleStats.overflow.low'),5);
+assert.equal(run('runLength(460,400,.10)'),0);
+assert.equal(run('runLength(460,400,.25)'),1);
+assert.equal(run('analyse([{duration:460,level:1,start:true}],400,8,.10).rejected'),1);
+assert.equal(run('analyse([{duration:460,level:1,start:true}],400,8,.25).rejected'),0);
+assert.equal(run('framed.records[0].pulseCount'),23);
+assert.equal(run('framed.records[1].errorSum'),0);
+assert.equal(run('summarizeRecords(serialFrames.records).rows.find(r=>r.preamble).pulseCount'),32);
+assert.match(run("el('pulseSummary').textContent"),/Gemessene Einzelsymbol-Pulsdauer/);
+assert.ok(run("el('pulseHistogram').children.length")>0);
 console.log('RAW analysis tests passed');
+
 
