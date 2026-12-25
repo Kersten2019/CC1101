@@ -20,14 +20,15 @@ portMUX_TYPE mux=portMUX_INITIALIZER_UNLOCKED;
 volatile uint32_t head=0, tail=0, lost=0, lastEdge=0, firstEdge=0, edgeErrors=0;
 volatile bool armed=false, haveEdge=false, lastHigh=false;
 Pulse* capture=nullptr;
-uint32_t count=0, elapsed=0;
+uint32_t count=0, elapsed=0, captureId=0, captureHz=0;
+bool captureOok=false;
 bool running=false, useRmt=true, rmtInstalled=false;
 RingbufHandle_t rxBuffer=nullptr;
 uint32_t blocks=0, emptyBlocks=0, minBlock=0, maxBlock=0, shortPulses=0;
 uint64_t startedUs=0, stoppedUs=0, capturedUs=0;
 Block* blockCapture=nullptr;
 uint32_t blockRecords=0, blockRecordDrops=0, activeIdle=0, activeFilter=0;
-void resetStats(){blocks=emptyBlocks=minBlock=maxBlock=shortPulses=0;startedUs=stoppedUs=capturedUs=0;blockRecords=blockRecordDrops=activeIdle=activeFilter=0;}
+void resetStats(){++captureId;if(!captureId)++captureId;captureHz=0;captureOok=false;blocks=emptyBlocks=minBlock=maxBlock=shortPulses=0;startedUs=stoppedUs=capturedUs=0;blockRecords=blockRecordDrops=activeIdle=activeFilter=0;}
 constexpr rmt_channel_t RxChannel=RMT_CHANNEL_4;
 constexpr unsigned RxBytes=32768;
 void closeRmt(){if(rmtInstalled){rmt_rx_stop(RxChannel);rmt_driver_uninstall(RxChannel);}rmtInstalled=false;rxBuffer=nullptr;}
@@ -88,10 +89,11 @@ bool start(){
   if(!capture){error=-1;Logger::write("ERROR","RAW PSRAM allocation failed");return false;}
   if(useRmt && !blockCapture)blockCapture=(Block*)heap_caps_malloc(BlockCapacity*sizeof(Block),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
   if(useRmt && !blockCapture){error=-1;Logger::write("ERROR","RMT Blockdiagnose PSRAM allocation failed");return false;}
+  const uint32_t hz=RFSettings::fixedHz();const bool ook=RFSettings::ook();
   error=Radio::prepareScan();
-  if(!error)error=Radio::tuneScan(RFSettings::fixedHz());
+  if(!error)error=Radio::tuneScan(hz);
   if(error){Radio::stopScan();Logger::write("ERROR","RAW RX Fehler: "+String(error));return false;}
-  count=elapsed=0;resetStats();
+  count=elapsed=0;resetStats();captureHz=hz;captureOok=ook;
   if(useRmt){activeIdle=RFSettings::rmtIdleUs();activeFilter=RFSettings::rmtFilterUs();}
   pinMode(RF_GDO0,INPUT);
   portENTER_CRITICAL(&mux);
@@ -143,7 +145,7 @@ void stop(){
 }
 State state(){
   portENTER_CRITICAL(&mux);uint32_t drops=lost, errors=edgeErrors;portEXIT_CRITICAL(&mux);
-  return {running,count,drops,0,elapsed,error,errors,useRmt,blocks,emptyBlocks,minBlock,maxBlock,shortPulses,startedUs?((running?(uint64_t)esp_timer_get_time():stoppedUs)>=startedUs?(running?(uint64_t)esp_timer_get_time():stoppedUs)-startedUs:0):0,capturedUs,blockRecords,blockRecordDrops,activeIdle,activeFilter};
+  return {running,count,drops,0,elapsed,error,errors,useRmt,blocks,emptyBlocks,minBlock,maxBlock,shortPulses,startedUs?((running?(uint64_t)esp_timer_get_time():stoppedUs)>=startedUs?(running?(uint64_t)esp_timer_get_time():stoppedUs)-startedUs:0):0,capturedUs,blockRecords,blockRecordDrops,activeIdle,activeFilter,captureId,captureHz,captureOok};
 }
 bool block(uint32_t index,Block& out){if(running||!blockCapture||index>=blockRecords)return false;out=blockCapture[index];return true;}
 bool pulse(uint32_t index,Pulse& out){
@@ -151,3 +153,4 @@ bool pulse(uint32_t index,Pulse& out){
   out=capture[index];return true;
 }
 }
+

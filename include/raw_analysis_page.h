@@ -25,12 +25,19 @@ constexpr char Html[] = R"HTML(
 <p>Experimentelle Pegel-Bitfolge, kein verifiziertes Protokolltelegramm. Alternierende Präambeln ab 12 Bit und gemessene LOW-Pausen werden getrennt angezeigt. HEX wird wie in URH rechts mit Nullen auf volle Stellen ergänzt; die angezeigte Bitlänge bleibt unverändert. Messlücken werden nicht aufgefüllt. Zykluszeit wird nur zwischen zusammenhängend gemessenen Präambeln gleicher Bitfolge angezeigt. Der Ansichtsfilter ändert keine RAW-Daten.</p>
 </section>
 <section><h2>Pulsstatistik</h2><p id="pulseSummary">Keine Auswertung.</p><details><summary>Pulsbreiten-Histogramm (alle RAW-Pulse)</summary><small>HIGH: grün, LOW: blau</small><div id="pulseHistogram"></div></details></section>
+<section><h2>Aufnahme speichern</h2>
+<label for="recordingName">Anzeigename</label>
+<input id="recordingName" maxlength="64" placeholder="Name der Messung" style="width:100%">
+<button id="saveRaw" disabled>Aufnahme in LittleFS speichern</button>
+<p id="saveStatus" role="status">Zuerst RAW-Daten laden und auswerten.</p>
+<a class="back" href="/files">Zum Dateimanager</a>
+</section>
 <section><h2>Ergebnisse</h2><p id="analysisSummary">Keine Auswertung.</p><div id="analysisResults"></div></section>
 <script>
 'use strict';
 const MIN_BITS=16, MAX_BITS=2048, MAX_ROWS=100, MAX_RUN=32, TOLERANCE=0.25;
 const el=id=>document.getElementById(id);
-let rawPulses=null, lastAnalysis=null, lastConfig=null;
+let rawPulses=null, lastAnalysis=null, lastConfig=null, captureId=null, saving=false;
 function parseRaw(csv){
   const lines=csv.trim().split(/\r?\n/);
   if(lines.shift()!=='time_us,level,duration_us,block_start')throw Error('Unbekanntes RAW-CSV-Format');
@@ -156,7 +163,7 @@ function analyse(pulses,bitUs,gapSymbols=8,tolerance=TOLERANCE){
   return {rows:grouped.rows,records,segments,rejected,oversized,omitted:oversized+grouped.omitted};
 }
 function renderAnalysis(){
-  lastAnalysis=null;lastConfig=null;
+  lastAnalysis=null;lastConfig=null;el('saveRaw').disabled=true;
   el('analysisResults').replaceChildren();
   el('analysisSummary').textContent='Keine Auswertung.';
   el('pulseSummary').textContent='Keine Auswertung.';el('pulseHistogram').replaceChildren();
@@ -173,6 +180,7 @@ function renderAnalysis(){
   const result=analyse(rawPulses,bitUs,gapSymbols,tolerance);lastAnalysis=result;lastConfig={bitUs,estimate,gapSymbols,tolerance};
   renderPulseStatistics(pulseStatistics(rawPulses,bitUs,gapSymbols,tolerance),bitUs,tolerance);
   renderResults(result,bitUs,estimate,gapSymbols,tolerance);
+  el('saveRaw').disabled=!captureId||saving;
 }
 function renderPulseStatistics(stats,bitUs,tolerance){
   const count=stats.accepted+stats.rejected, pct=count?(100*stats.accepted/count).toFixed(1)+' %':'n/a';
@@ -219,20 +227,38 @@ function refreshView(){if(lastAnalysis&&lastConfig)renderResults(lastAnalysis,la
 el('viewMode').onchange=refreshView;
 el('expectedPreamble').onchange=refreshView;
 el('analyseRaw').onclick=renderAnalysis;
+el('saveRaw').onclick=async()=>{
+  if(saving||!captureId||!lastConfig)return;
+  const name=el('recordingName').value.trim(), expected=Number(el('expectedPreamble').value);
+  if(!name||new TextEncoder().encode(name).length>64){el('saveStatus').textContent='Bitte einen Namen mit höchstens 64 UTF-8-Bytes eingeben.';return;}
+  if(!Number.isInteger(expected)||expected<12||expected>128){el('saveStatus').textContent='Ungültige Präambellänge.';return;}
+  saving=true;el('saveRaw').disabled=true;el('loadRaw').disabled=true;el('analyseRaw').disabled=true;
+  const body=new URLSearchParams({token:rawSaveToken,capture:captureId,name,bitTenths:String(Math.round(lastConfig.bitUs*10)),gapSymbols:String(lastConfig.gapSymbols),tolerance:String(Math.round(lastConfig.tolerance*100)),preambleBits:String(expected)});
+  el('saveStatus').textContent='Aufnahme wird gespeichert und geprüft …';
+  try{
+    const r=await fetch('/raw-analysis/save',{method:'POST',body,cache:'no-store'});
+    const msg=await r.text();if(!r.ok)throw Error(msg);
+    el('saveStatus').textContent=msg;
+  }catch(e){el('saveStatus').textContent='Speichern fehlgeschlagen: '+e.message;}
+  finally{saving=false;el('loadRaw').disabled=false;el('analyseRaw').disabled=!rawPulses;el('saveRaw').disabled=!captureId||!lastConfig;}
+};
 el('loadRaw').onclick=async()=>{
   const button=el('loadRaw');button.disabled=true;el('analyseRaw').disabled=true;
-  rawPulses=null;renderAnalysis();el('analysisStatus').textContent='RAW-Daten werden geladen …';
+  rawPulses=null;captureId=null;el('saveStatus').textContent='Zuerst RAW-Daten laden und auswerten.';renderAnalysis();el('analysisStatus').textContent='RAW-Daten werden geladen …';
   try{
     const r=await fetch('/logs/raw.csv',{cache:'no-store'});
     if(!r.ok)throw Error(await r.text());
+    captureId=r.headers.get('X-RAW-Capture-ID');
+    if(!captureId||!/^\d+$/.test(captureId))throw Error('Aufnahme-ID fehlt');
     rawPulses=parseRaw(await r.text());
     if(!rawPulses.length)throw Error('Keine RAW-Messwerte vorhanden');
     el('analysisStatus').textContent=rawPulses.length+' Pulse geladen. Die Ansicht zeigt diese Aufnahme, bis neu geladen wird.';
     el('analyseRaw').disabled=false;renderAnalysis();
-  }catch(e){rawPulses=null;el('analysisStatus').textContent='Laden fehlgeschlagen: '+e.message;}
+  }catch(e){rawPulses=null;captureId=null;el('analysisStatus').textContent='Laden fehlgeschlagen: '+e.message;}
   finally{button.disabled=false;}
 };
 </script>)HTML";
 }
+
 
 

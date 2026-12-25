@@ -6,7 +6,7 @@ const html=fs.readFileSync('include/raw_analysis_page.h','utf8');
 const script=html.match(/<script>([\s\S]*?)<\/script>/)[1];
 const elements=new Map();
 const element=()=>({value:'',disabled:false,style:{},children:[],replaceChildren(){this.children=[]},append(...children){this.children.push(...children)}});
-const context=vm.createContext({document:{getElementById(id){if(!elements.has(id))elements.set(id,element());return elements.get(id)},createElement:element}});
+const context=vm.createContext({TextEncoder,URLSearchParams,rawSaveToken:'test-token',document:{getElementById(id){if(!elements.has(id))elements.set(id,element());return elements.get(id)},createElement:element}});
 vm.runInContext(script,context);
 const run=code=>vm.runInContext(code,context);
 assert.equal(run("bitsToHex('000010101')"),'0A8');
@@ -82,6 +82,24 @@ assert.equal(run('framed.records[1].errorSum'),0);
 assert.equal(run('summarizeRecords(serialFrames.records).rows.find(r=>r.preamble).pulseCount'),32);
 assert.match(run("el('pulseSummary').textContent"),/Gemessene Einzelsymbol-Pulsdauer/);
 assert.ok(run("el('pulseHistogram').children.length")>0);
-console.log('RAW analysis tests passed');
+// Saving must refer to the loaded capture generation and last applied analysis.
+(async()=>{
+  context.fetch=async(path,opts)=>{
+    assert.equal(path,'/raw-analysis/save');
+    assert.equal(opts.method,'POST');
+    assert.equal(opts.body.get('token'),'test-token');
+    assert.equal(opts.body.get('capture'),'42');
+    assert.equal(opts.body.get('name'),'Testaufnahme');
+    assert.equal(opts.body.get('bitTenths'),'4000');
+    assert.equal(opts.body.get('tolerance'),'25');
+    return {ok:true,text:async()=>'Gespeichert'};
+  };
+  run("captureId='42';el('recordingName').value='Testaufnahme';el('expectedPreamble').value='23';el('tolerancePercent').value='25';renderAnalysis()");
+  assert.equal(run("el('saveRaw').disabled"),false);
+  await run("el('saveRaw').onclick()");
+  assert.equal(run("el('saveStatus').textContent"),'Gespeichert');
+  console.log('RAW analysis tests passed');
+})().catch(err=>{console.error(err);process.exitCode=1;});
+
 
 

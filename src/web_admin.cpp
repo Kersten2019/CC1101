@@ -4,6 +4,7 @@
 #include "scanner.h"
 #include "sniffer.h"
 #include "raw_analysis_page.h"
+#include "rfs_store.h"
 #include <Preferences.h>
 #include <DNSServer.h>
 #include <ESPmDNS.h>
@@ -50,6 +51,11 @@ bool validName(const String& n) {
   return true;
 }
 String filePath(const String& n) { return "/signals/"+n; }
+bool unsignedArg(const char* key,uint32_t min,uint32_t max,uint32_t& result){
+  const String v=web.arg(key);if(!v.length()||v.length()>10)return false;
+  uint64_t n=0;for(unsigned i=0;i<v.length();i++){if(v[i]<'0'||v[i]>'9')return false;n=n*10+(v[i]-'0');if(n>max)return false;}
+  if(n<min)return false;result=(uint32_t)n;return true;
+}
 
 
 String htmlEscape(const String& in) {
@@ -152,8 +158,26 @@ void setupWeb() {
   web.on("/raw-analysis",HTTP_GET,[]{
     if(!auth())return;
     String h=pageHead("RAW-Auswertung");
+    h+="<script>const rawSaveToken=\'"+token+"\';</script>";
     h+=RawAnalysisPage::Html;
     sendPage(h);
+  });
+  web.on("/raw-analysis/save",HTTP_POST,[]{
+    if(!allowed()){web.send(403,"text/plain","Nicht erlaubt");return;}
+    if(!fsOK){web.send(503,"text/plain","LittleFS nicht bereit");return;}
+    const auto raw=Sniffer::state();
+    if(raw.running||Scanner::state().running){web.send(409,"text/plain","Bitte Funkaufnahme zuerst stoppen");return;}
+    if(!raw.count){web.send(404,"text/plain","Keine RAW-Messwerte vorhanden");return;}
+    uint32_t capture,bit,gap,tolerance,preamble;
+    if(!unsignedArg("capture",1,UINT32_MAX,capture)||capture!=raw.captureId){web.send(409,"text/plain","Aufnahme geaendert. RAW-Daten erneut laden");return;}
+    if(!unsignedArg("bitTenths",100,20000,bit)||!unsignedArg("gapSymbols",3,100,gap)||!unsignedArg("tolerance",5,49,tolerance)||!unsignedArg("preambleBits",12,128,preamble)){web.send(400,"text/plain","Ungueltige Analyseparameter");return;}
+    String name=web.arg("name");name.trim();
+    if(!RfsStore::validName(name)){web.send(400,"text/plain","Ungueltiger Name (max. 64 UTF-8-Bytes)");return;}
+    const String id=randomHex();String error;
+    const RfsStore::Analysis config{bit,(uint16_t)gap,(uint8_t)tolerance,(uint8_t)preamble};
+    if(!RfsStore::save(id,name,config,raw,error)){Logger::write("ERROR","RFS Speichern: "+error);web.send(500,"text/plain; charset=utf-8",error);return;}
+    Logger::write("INFO","RFS gespeichert: "+id+".rfs; Pulse="+String(raw.count));
+    web.sendHeader("Cache-Control","no-store");web.send(200,"text/plain; charset=utf-8","Gespeichert und CRC geprüft: "+name+" ("+id+".rfs)");
   });
   web.on("/logs",HTTP_GET,[]{
     if(!auth())return;
@@ -199,6 +223,7 @@ refresh();setInterval(refresh,500);refreshStats();setInterval(refreshStats,1000)
     if(!raw.count){web.send(404,"text/plain; charset=utf-8","Keine RAW-Messwerte vorhanden");return;}
     web.sendHeader("Cache-Control","no-store");
     web.sendHeader("Content-Disposition","attachment; filename=raw.csv");
+    web.sendHeader("X-RAW-Capture-ID",String(raw.captureId));
     web.sendHeader("X-RAW-Dropped",String(raw.dropped));
     web.sendHeader("X-RAW-Backend",raw.rmt?"RMT":"GPIO");
     web.sendHeader("X-RAW-Blocks",String(raw.blocks));
@@ -340,7 +365,9 @@ form.addEventListener('submit',function(e){
           if(slash>=0)n=n.substring(slash+1);
           if(!f.isDirectory() && validName(n)) {
             ++count;
-            h+="<div class='filecard'><b>"+htmlEscape(n)+"</b><p>"+String(f.size())+" Bytes</p><a class='download' href='/download?name="+n+"' download>Download</a><form method='post' action='/delete?token="+token+"&amp;name="+n+"'><button class='remove'>Loeschen</button></form></div>";
+            String label;
+            const bool named=n.endsWith(".rfs")&&RfsStore::readName(f,label);
+            h+="<div class='filecard'><b>"+htmlEscape(named?label:n)+"</b><p>"+(named?htmlEscape(n)+" | ":"")+String(f.size())+" Bytes</p><a class='download' href='/download?name="+n+"' download>Download</a><form method='post' action='/delete?token="+token+"&amp;name="+n+"'><button class='remove'>Loeschen</button></form></div>";
           }
           f.close();
           f=dir.openNextFile();
@@ -477,3 +504,4 @@ bool ready(){return wifiOK;}
 String network(){return setupMode?ssid:savedSSID;}
 String address(){return (setupMode?WiFi.softAPIP():WiFi.localIP()).toString();}
 }
+
