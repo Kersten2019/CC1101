@@ -16,7 +16,7 @@
 #include "signal_catalog_nav.h"
 #include "tx_timing_test.h"
 
-constexpr char VERSION[] = "0.6.0-alpha.5";
+constexpr char VERSION[] = "0.6.0-alpha.6";
 RotaryEncoder encoder(ENC_A, ENC_B, RotaryEncoder::LatchMode::TWO03);
 bool fsOK=false;
 int radioStatus=-1, page=-1, selected=0, firstVisible=0;

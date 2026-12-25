@@ -1,4 +1,4 @@
-# T-Embedded CC1101 – 0.6.0-alpha.5
+# T-Embedded CC1101 – 0.6.0-alpha.6
 
 LilyGO T-Embed CC1101, PlatformIO / Arduino. Portrait 170x320, 433.92 MHz radio initialization and receive-only RSSI scanner, no SD.
 
@@ -56,3 +56,5 @@ Scanner and Spectrum share the NVS profile (rfscan/profile): Breit 433.050–434
 - 2026-12-25 (0.6.0-alpha.4): Dynamisches Menü Fernbedienungen mit alphabetischem RFS-Metadatenindex im RAM (bis 128 Einträge), beim Start aus LittleFS und nach Speichern, Import, Umbenennen oder Löschen aktualisiert. Anzeige von Name, Frequenz, Modulation, RFS-Version, RAW-Verfügbarkeit, Pulszahl und Analysegröße; Auswahl und Zurück per Encoder. Kein Laden der RAW-/Analyse-Nutzdaten beim Boot, vollständige CRC-Prüfung weiterhin beim Lesen der Analyse. Keine Sendefunktion. Index-Refresh erfolgt außerhalb aktiver RF-Aufnahmen. Portabler Navigationstest; Firmware-Build und Hardwaretest ausstehend.
 
 - 2026-12-25 (0.6.0-alpha.5): HF-Timingtest im Signal-Detailmenü. Die gespeicherte Symbolzeit wird für acht fest definierte HIGH/LOW-Testpaare bei 433,92 MHz und niedriger Ausgangsleistung (-30 dBm) verwendet. Keine Übertragung von Aufnahmen oder Nutzdaten. Kein WLAN-TX-Endpunkt, kein automatisches Wiederholen. Nur bei gestopptem Scanner und Sniffer; RMT-TX mit 1 us Auflösung, danach Standby. Portabler Timingtest; Firmware-Build und HF-Hardwaretest ausstehend.
+
+- 2026-12-25 (0.6.0-alpha.6): HF-Timingtest mit fünf identischen fest definierten Testblöcken (je acht HIGH/LOW-Paare), 200 ms Mindestpause im Standby und -10 dBm Ausgangsleistung. Logmeldungen für Start, einzelne Blöcke und Ende inkl. Rückgabecode; nominell 832 ms bei 400 us Symbolzeit, zusätzlich Umschalt- und Log-Zeit. Keine Änderung des Empfangs oder RFS-Formats, keine Übertragung aufgezeichneter Nutzdaten. Portabler Test bestanden; Firmware-Build und HF-Hardwaretest ausstehend.

@@ -5,6 +5,7 @@
 #include "rf_settings.h"
 #include "tx_timing_test.h"
 #include <driver/rmt.h>
+#include <esp_timer.h>
 #include <Arduino.h>
 #include <SPI.h>
 #include <RadioLib.h>
@@ -94,14 +95,29 @@ int testTiming(uint32_t bitTenths){
     rc=rmt_config(&c);
     if(!rc){rc=rmt_driver_install(channel,0,0);installed=rc==0;}
   }
-  if(!rc)rc=device.transmitDirectAsync();
+  unsigned completed=0;
+  const int64_t startUs=esp_timer_get_time();
+  Logger::write("INFO",String("RMT TX Timingtest Start: ")+String(us)+" us; Paare="+String(TxTimingTest::Pairs)+"; Bloecke="+String(TxTimingTest::Bursts)+"; Pause="+String(TxTimingTest::GapMs)+" ms; Leistung="+String(TxTimingTest::PowerDbm)+" dBm");
   if(!rc){
-    // Eight HIGH/LOW pairs with the observed symbol time; no recorded bits.
+    // Fixed laboratory timing pattern only; never recorded bits.
     rmt_item32_t items[TxTimingTest::Pairs]={};
     for(auto& item:items){item.level0=1;item.duration0=us;item.level1=0;item.duration1=us;}
-    delay(2);
-    rc=rmt_write_items(channel,items,TxTimingTest::Pairs,false);
-    if(!rc)rc=rmt_wait_tx_done(channel,pdMS_TO_TICKS(100));
+    for(unsigned i=0;i<TxTimingTest::Bursts && !rc;i++){
+      rc=device.transmitDirectAsync();
+      if(!rc){
+        delay(2);
+        Logger::write("INFO","RMT TX Timingtest Block "+String(i+1));
+        rc=rmt_write_items(channel,items,TxTimingTest::Pairs,false);
+        if(!rc)rc=rmt_wait_tx_done(channel,pdMS_TO_TICKS(100));
+      }
+      if(rc)rmt_tx_stop(channel);
+      // Radio remains in standby during the inter-burst gap.
+      const int idle=device.standby();
+      if(!rc)rc=idle;
+      if(rc)break;
+      ++completed;
+      if(i+1<TxTimingTest::Bursts)delay(TxTimingTest::GapMs);
+    }
   }
   if(installed)rmt_tx_stop(channel);
   const int standbyResult=device.standby();
@@ -115,7 +131,7 @@ int testTiming(uint32_t bitTenths){
     const int restore=device.setOOK(RFSettings::ook());
     if(!rc)rc=restore;
   }
-  Logger::write(rc?"ERROR":"INFO",String("RMT TX Timingtest: ")+String(us)+" us; Paare="+String(TxTimingTest::Pairs)+"; Ergebnis="+String(rc));
+  Logger::write(rc?"ERROR":"INFO",String("RMT TX Timingtest Ende: Bloecke=")+String(completed)+"/"+String(TxTimingTest::Bursts)+"; Dauer="+String((unsigned long)((esp_timer_get_time()-startUs)/1000))+" ms; Ergebnis="+String(rc));
   return rc;
 }
 

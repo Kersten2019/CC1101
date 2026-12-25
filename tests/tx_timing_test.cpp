@@ -12,5 +12,8 @@ int main(){
   assert(symbolUs(3630)==363);
   assert(symbolUs(3995)==400);
   assert(symbolUs(0)==0);
-  assert(Pairs==8);
+  assert(Pairs==8 && Bursts==5 && GapMs==200 && PowerDbm==-10);
+  assert(burstUs(400)==6400);
+  assert(nominalTestUs(400)==832000);
+  assert(nominalTestUs(1000)==880000);
 }
