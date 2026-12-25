@@ -5,6 +5,7 @@
 #include "sniffer.h"
 #include "raw_analysis_page.h"
 #include "rfs_store.h"
+#include "signal_catalog.h"
 #include "rfs_format.h"
 #include <Preferences.h>
 #include <DNSServer.h>
@@ -181,6 +182,7 @@ void setupWeb() {
     const String id=randomHex();String filename,error;
     const RfsStore::Analysis config{bit,(uint16_t)gap,(uint8_t)tolerance,(uint8_t)preamble};
     if(!RfsStore::save(id,name,config,raw,summary,includeRaw!=0,filename,error)){Logger::write("ERROR","RFS Speichern: "+error);web.send(500,"text/plain; charset=utf-8",error);return;}
+    SignalCatalog::invalidate();
     Logger::write("INFO","RFS gespeichert: "+filename+"; Analysegruppen="+String(rows)+"; RAW="+String(includeRaw?"ja":"nein"));
     web.sendHeader("Cache-Control","no-store");web.send(200,"text/plain; charset=utf-8","Gespeichert und CRC geprüft: "+name+" ("+filename+")");
   });
@@ -454,6 +456,7 @@ form.addEventListener('submit',function(e){
     if(Sniffer::state().running||Scanner::state().running){web.send(409,"text/plain","Bitte Funkaufnahme zuerst stoppen");return;}
     String filename,error;
     if(!RfsStore::renameFromDisplayName(n,filename,error)){web.send(400,"text/plain; charset=utf-8",error);return;}
+    SignalCatalog::invalidate();
     if(filename!=n)Logger::write("INFO","RFS umbenannt: "+n+" -> "+filename);
     web.sendHeader("Location","/files");web.send(303);
   });
@@ -461,6 +464,7 @@ form.addEventListener('submit',function(e){
     if(!allowed()){web.send(403);return;}
     String n=web.arg("name");
     if(!fsOK||!validName(n)||!LittleFS.remove(filePath(n))){web.send(400);return;}
+    SignalCatalog::invalidate();
     Logger::write("INFO","Datei geloescht: "+n);
     web.sendHeader("Location","/files");web.send(303);
   });
@@ -483,6 +487,7 @@ form.addEventListener('submit',function(e){
       if(u.status==UPLOAD_FILE_ABORTED)uploadOK=false;
       if(incoming)incoming.close();
       if(!uploadOK&&incomingPath.length())LittleFS.remove(incomingPath);
+      SignalCatalog::invalidate();
     }
   });
   web.on("/ota",HTTP_POST,[]{

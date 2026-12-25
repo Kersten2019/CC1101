@@ -1,4 +1,4 @@
-# T-Embedded CC1101 – 0.6.0-alpha.3
+# T-Embedded CC1101 – 0.6.0-alpha.4
 
 LilyGO T-Embed CC1101, PlatformIO / Arduino. Portrait 170x320, 433.92 MHz radio initialization and receive-only RSSI scanner, no SD.
 
@@ -52,3 +52,5 @@ Scanner and Spectrum share the NVS profile (rfscan/profile): Breit 433.050–434
 - 2026-12-25 (0.6.0-alpha.2): Lesbare RFS-Dateinamen aus dem Anzeigenamen, Leerzeichen als Unterstrich, deutsche Umlaute umgeschrieben, Kollisionssuffix `_2` usw.; die interne ID im Dateiheader bleibt unverändert. Im Dateimanager kann eine vorhandene RFS-Datei nach CRC-Prüfung explizit umbenannt werden. Kein Überschreiben bestehender Dateien. Portabler Dateiformat-/Namens-Test bestanden; Firmware-Build und LittleFS-Hardwaretest ausstehend.
 
 - 2026-12-25 (0.6.0-alpha.3): RFS v2 mit separatem kompaktem Analysebereich (je beobachteter Bitfolge und Präambel eine Gruppe, exakte Bitlänge/HEX, Wiederholungszahlen und gemessene Zeitbereiche) und optionalem vollständigem RAW-Archiv. Browser speichert Analyse der gewählten Ansicht, standardmäßig mit RAW. Keine Ergänzung fehlender Daten, keine Protokollvalidierung. Dateimanager zeigt Version, RAW-Verfügbarkeit und gespeicherte Analyse nach CRC-Prüfung; RFS-v1-Metadaten bleiben lesbar, Dateien unverändert. Beschränkung auf 64 Analysegruppen/12 KiB, bei Überschreitung expliziter Fehler. JavaScript- und portable Format-Tests bestanden. Kein Boot-RAM-Index, kein TX; Firmware-Build und LittleFS-Hardwaretest durch Anwender ausstehend.
+
+- 2026-12-25 (0.6.0-alpha.4): Dynamisches Menü Fernbedienungen mit alphabetischem RFS-Metadatenindex im RAM (bis 128 Einträge), beim Start aus LittleFS und nach Speichern, Import, Umbenennen oder Löschen aktualisiert. Anzeige von Name, Frequenz, Modulation, RFS-Version, RAW-Verfügbarkeit, Pulszahl und Analysegröße; Auswahl und Zurück per Encoder. Kein Laden der RAW-/Analyse-Nutzdaten beim Boot, vollständige CRC-Prüfung weiterhin beim Lesen der Analyse. Keine Sendefunktion. Index-Refresh erfolgt außerhalb aktiver RF-Aufnahmen. Portabler Navigationstest; Firmware-Build und Hardwaretest ausstehend.

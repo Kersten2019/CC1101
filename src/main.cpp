@@ -12,8 +12,10 @@
 #include "scanner.h"
 #include "sniffer.h"
 #include "encoder_led.h"
+#include "signal_catalog.h"
+#include "signal_catalog_nav.h"
 
-constexpr char VERSION[] = "0.6.0-alpha.3";
+constexpr char VERSION[] = "0.6.0-alpha.4";
 RotaryEncoder encoder(ENC_A, ENC_B, RotaryEncoder::LatchMode::TWO03);
 bool fsOK=false;
 int radioStatus=-1, page=-1, selected=0, firstVisible=0;
@@ -48,6 +50,7 @@ void setup() {
   fsOK=LittleFS.begin(false,"/littlefs",10,"littlefs");
   if(fsOK)LittleFS.mkdir("/signals");
   Logger::write(fsOK?"INFO":"ERROR",fsOK?"LittleFS eingebunden":"LittleFS mount fehlgeschlagen");
+  SignalCatalog::refreshIfDirty(fsOK);
   WebAdmin::begin(fsOK,radioStatus,VERSION);
   Serial.printf("RF=%d FS=%d IP=%s\n",radioStatus,fsOK,WebAdmin::address().c_str());
   render();
@@ -62,6 +65,9 @@ void loop() {
       selected=constrain(selected+(int)delta,0,Display::MenuCount-1);
       if(selected<firstVisible)firstVisible=selected;
       if(selected>=firstVisible+Display::VisibleRows)firstVisible=selected-Display::VisibleRows+1;
+      render();
+    }else if(page==0){
+      settingsRow=SignalCatalogNav::move(settingsRow,delta,SignalCatalog::count());
       render();
     }else if((page==1||page==3)){
       if(profileDraft>=0)profileDraft=((profileDraft-(int)delta)%4+4)%4;
@@ -96,7 +102,11 @@ void loop() {
   if(rawKey!=stableKey && millis()-keyChanged>=35) {
     stableKey=rawKey;
     if(stableKey==LOW) {
-      if((page==1||page==3)){
+      if(page==0){
+        page=settingsRow<SignalCatalog::count()?Display::RemoteDetailPage:-1;
+      }else if(page==Display::RemoteDetailPage){
+        page=0;
+      }else if((page==1||page==3)){
         if(scannerRow==0){if(Scanner::state().running)Scanner::stop();else Scanner::start();}
         else if(scannerRow==1)Scanner::resetPeak();
         else if(scannerRow==2){
@@ -131,7 +141,7 @@ void loop() {
         else settingsEditing=true;
       }else{
         page=page==-1?selected:-1;
-        if(page==6||page==7||page==Display::RFPage){settingsRow=0;settingsEditing=false;}
+        if(page==0||page==6||page==7||page==Display::RFPage){settingsRow=0;settingsEditing=false;}
         if(page==1||page==2||page==3){scannerRow=0;profileDraft=-1;}
       }
       render();
@@ -149,6 +159,10 @@ void loop() {
   }
   EncoderLED::tick();
   WebAdmin::tick();
+  if(!Sniffer::state().running&&!Scanner::state().running&&SignalCatalog::refreshIfDirty(fsOK)){
+    // A changed sort order must never leave the selection on another file.
+    if(page==0||page==Display::RemoteDetailPage){page=0;settingsRow=0;render();}
+  }
   static bool previousSetup=WebAdmin::isSetup(), previousConnected=WebAdmin::connected();
   if(previousSetup!=WebAdmin::isSetup() || previousConnected!=WebAdmin::connected()){
     previousSetup=WebAdmin::isSetup();previousConnected=WebAdmin::connected();render();
