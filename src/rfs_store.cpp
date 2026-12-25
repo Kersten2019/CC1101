@@ -7,6 +7,14 @@ namespace RfsStore {
 namespace {
 using namespace RfsFormat;
 constexpr char TempPath[]="/rfs-write.tmp";
+String uniqueFilename(const String& name,const String& current=String()){
+  char stem[MaxStemBytes+1];filenameStem(name.c_str(),stem);
+  for(unsigned i=1;i<=9999;i++){
+    String candidate=String(stem)+(i==1?String():String("_")+String(i))+".rfs";
+    if(candidate==current||!LittleFS.exists("/signals/"+candidate))return candidate;
+  }
+  return String();
+}
 class Writer {
   fs::File& file;
   uint8_t buf[1024];size_t used=0;uint32_t crc=0xffffffffU;
@@ -39,12 +47,13 @@ bool readName(fs::File& file,String& name){
   char n[MaxNameBytes+1];if(file.read((uint8_t*)n,len)!=len)return false;n[len]=0;
   name=String(n);return name.length()==len&&validName(name);
 }
-bool save(const String& id,const String& name,const Analysis& analysis,const Sniffer::State& raw,String& error){
+bool save(const String& id,const String& name,const Analysis& analysis,const Sniffer::State& raw,String& filename,String& error){
   using namespace RfsFormat;
   if(!validName(name)||id.length()!=16||!raw.count||raw.running){error="Ungueltige Aufnahme oder Name";return false;}
   for(unsigned i=0;i<id.length();i++)if(!isxdigit((unsigned char)id[i])){error="Ungueltige ID";return false;}
-  const String path="/signals/"+id+".rfs";
-  if(LittleFS.exists(path)){error="Signal-ID bereits vorhanden";return false;}
+  filename=uniqueFilename(name);
+  if(!filename.length()){error="Kein freier Dateiname";return false;}
+  const String path="/signals/"+filename;
   if(LittleFS.exists(TempPath)&&!LittleFS.remove(TempPath)){error="Temporaere Datei nicht entfernbar";return false;}
   const uint64_t bytes=fileBytes(name.length(),raw.count,raw.blockRecords);
   const size_t total=LittleFS.totalBytes(), used=LittleFS.usedBytes();
@@ -70,4 +79,22 @@ bool save(const String& id,const String& name,const Analysis& analysis,const Sni
   if(ok&&!LittleFS.exists(path)&&LittleFS.rename(TempPath,path.c_str()))return true;
   LittleFS.remove(TempPath);error="Speichern oder CRC-Pruefung fehlgeschlagen";return false;
 }
+bool renameFromDisplayName(const String& current,String& filename,String& error){
+  if(!current.endsWith(".rfs")||current.length()>48){error="Ungueltige Datei";return false;}
+  for(unsigned i=0;i<current.length();i++){
+    const unsigned char c=current[i];if(!isalnum(c)&&c!='_'&&c!='-'&&c!='.'){error="Ungueltige Datei";return false;}
+  }
+  const String path="/signals/"+current;
+  fs::File f=LittleFS.open(path,"r");String name;
+  if(!f||!readName(f,name)){error="Keine gueltige RFS-Datei";return false;}
+  const uint64_t size=f.size();f.close();
+  if(!verify(path.c_str(),size)){error="CRC-Pruefung fehlgeschlagen";return false;}
+  filename=uniqueFilename(name,current);
+  if(!filename.length()){error="Kein freier Dateiname";return false;}
+  if(filename==current)return true;
+  const String target="/signals/"+filename;
+  if(LittleFS.exists(target)||!LittleFS.rename(path.c_str(),target.c_str())){error="Umbenennen fehlgeschlagen";return false;}
+  return true;
 }
+}
+

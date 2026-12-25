@@ -173,11 +173,11 @@ void setupWeb() {
     if(!unsignedArg("bitTenths",100,20000,bit)||!unsignedArg("gapSymbols",3,100,gap)||!unsignedArg("tolerance",5,49,tolerance)||!unsignedArg("preambleBits",12,128,preamble)){web.send(400,"text/plain","Ungueltige Analyseparameter");return;}
     String name=web.arg("name");name.trim();
     if(!RfsStore::validName(name)){web.send(400,"text/plain","Ungueltiger Name (max. 64 UTF-8-Bytes)");return;}
-    const String id=randomHex();String error;
+    const String id=randomHex();String filename,error;
     const RfsStore::Analysis config{bit,(uint16_t)gap,(uint8_t)tolerance,(uint8_t)preamble};
-    if(!RfsStore::save(id,name,config,raw,error)){Logger::write("ERROR","RFS Speichern: "+error);web.send(500,"text/plain; charset=utf-8",error);return;}
-    Logger::write("INFO","RFS gespeichert: "+id+".rfs; Pulse="+String(raw.count));
-    web.sendHeader("Cache-Control","no-store");web.send(200,"text/plain; charset=utf-8","Gespeichert und CRC geprüft: "+name+" ("+id+".rfs)");
+    if(!RfsStore::save(id,name,config,raw,filename,error)){Logger::write("ERROR","RFS Speichern: "+error);web.send(500,"text/plain; charset=utf-8",error);return;}
+    Logger::write("INFO","RFS gespeichert: "+filename+"; Pulse="+String(raw.count));
+    web.sendHeader("Cache-Control","no-store");web.send(200,"text/plain; charset=utf-8","Gespeichert und CRC geprüft: "+name+" ("+filename+")");
   });
   web.on("/logs",HTTP_GET,[]{
     if(!auth())return;
@@ -367,7 +367,9 @@ form.addEventListener('submit',function(e){
             ++count;
             String label;
             const bool named=n.endsWith(".rfs")&&RfsStore::readName(f,label);
-            h+="<div class='filecard'><b>"+htmlEscape(named?label:n)+"</b><p>"+(named?htmlEscape(n)+" | ":"")+String(f.size())+" Bytes</p><a class='download' href='/download?name="+n+"' download>Download</a><form method='post' action='/delete?token="+token+"&amp;name="+n+"'><button class='remove'>Loeschen</button></form></div>";
+            h+="<div class='filecard'><b>"+htmlEscape(named?label:n)+"</b><p>"+(named?htmlEscape(n)+" | ":"")+String(f.size())+" Bytes</p><a class='download' href='/download?name="+n+"' download>Download</a>";
+            if(named)h+="<form method='post' action='/rfs/rename?token="+token+"&amp;name="+n+"'><button>Dateiname aus Anzeigename</button></form>";
+            h+="<form method='post' action='/delete?token="+token+"&amp;name="+n+"'><button class='remove'>Loeschen</button></form></div>";
           }
           f.close();
           f=dir.openNextFile();
@@ -406,6 +408,16 @@ form.addEventListener('submit',function(e){
     web.sendHeader("Content-Disposition","attachment; filename=\""+n+"\"");
     web.streamFile(f,"application/octet-stream");
     Logger::write("INFO","Datei Download: "+n);
+  });
+  web.on("/rfs/rename",HTTP_POST,[]{
+    if(!allowed()){web.send(403);return;}
+    const String n=web.arg("name");
+    if(!fsOK||!validName(n)||!n.endsWith(".rfs")){web.send(400);return;}
+    if(Sniffer::state().running||Scanner::state().running){web.send(409,"text/plain","Bitte Funkaufnahme zuerst stoppen");return;}
+    String filename,error;
+    if(!RfsStore::renameFromDisplayName(n,filename,error)){web.send(400,"text/plain; charset=utf-8",error);return;}
+    if(filename!=n)Logger::write("INFO","RFS umbenannt: "+n+" -> "+filename);
+    web.sendHeader("Location","/files");web.send(303);
   });
   web.on("/delete",HTTP_POST,[]{
     if(!allowed()){web.send(403);return;}
@@ -504,4 +516,5 @@ bool ready(){return wifiOK;}
 String network(){return setupMode?ssid:savedSSID;}
 String address(){return (setupMode?WiFi.softAPIP():WiFi.localIP()).toString();}
 }
+
 

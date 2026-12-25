@@ -1,6 +1,6 @@
 # RFS v1 – gespeicherte RAW-Messung
 
-LittleFS: `/signals/<16 hex digits>.rfs`. The filename is the stable randomly generated 64-bit identifier (ASCII in the header). The UTF-8 display name is independent of the filename. A record is a diagnostic capture, not a validated protocol or a transmission instruction. It can contain unrelated RF signals, partial frames, and recorded measurement gaps.
+LittleFS: `/signals/<readable-name>.rfs` (since firmware 0.6.0-alpha.2). The stable randomly generated 64-bit identifier remains in the header; the UTF-8 display name is independent of the filename. Filenames use a safe ASCII stem derived from the display name (max. 32 characters), with collision suffixes `_2`, `_3`, etc. Legacy `<16 hex digits>.rfs` files remain supported and can be renamed explicitly in the file manager, after CRC verification; renaming changes neither contents nor ID. A record is a diagnostic capture, not a validated protocol or a transmission instruction. It can contain unrelated RF signals, partial frames, and recorded measurement gaps.
 
 All multi-byte integers are little-endian. Fixed header: 96 bytes, then `nameBytes` UTF-8 bytes (1–64; no terminator), then `pulseCount` fixed-size pulse records, then `blockCount` fixed-size block diagnostic records, then 4-byte CRC32/ISO-HDLC over every preceding byte (initial and final XOR 0xffffffff, reflected polynomial 0xedb88320).
 
