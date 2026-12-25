@@ -1,4 +1,4 @@
-# T-Embedded CC1101 – 0.5.0-alpha.1
+# T-Embedded CC1101 – 0.5.0-alpha.2
 
 LilyGO T-Embed CC1101, PlatformIO / Arduino. Portrait 170x320, 433.92 MHz radio initialization and receive-only RSSI scanner, no SD.
 
@@ -42,3 +42,5 @@ Scanner and Spectrum share the NVS profile (rfscan/profile): Breit 433.050–434
 
 ## Changelog / Fortschritt
 - 2026-12-25 (0.5.0-alpha.1): Separate RAW-Auswertung im Webinterface. Nach Messende lädt der Browser das vorhandene RAW-CSV und quantisiert die gemessenen Pegelintervalle mit einstellbarer Symbolzeit (Vorgabe 400 µs aus der URH-Referenz, optional experimentelle Schätzung) und Pausengrenze (Vorgabe 8 Symbole). Alternierende Präambeln ab 12 Bit, explizit gemessene LOW-Pausen und nachfolgende BIN-/HEX-Bitfolgen werden getrennt dargestellt; HEX rechts auf volle Stellen ergänzt, exakte Bitlänge erhalten. Kein Auffüllen von RMT-Blocklücken, keine Protokollvalidierung. Wiederholungen werden in der Anzeige gruppiert, einzelne Zeitinformationen bleiben im Browser-RAM verfügbar. Keine dauerhafte Speicherung; keine Änderungen an der Erfassung oder TFT-Anzeige. JavaScript-Tests: `node tests/raw_analysis.test.js`; erfolgreiche Ausführung. PlatformIO (`pio run`) und Hardwaretest noch ausstehend.
+
+- 2026-12-25 (0.5.0-alpha.2): RAW-Auswertung mit umschaltbarer Ansicht (passende Präambel, beliebige Präambel, alle Signalabschnitte), konfigurierbarer Präambellänge (23 Bit als Messvorgabe), Pausendauer in µs und Symbolzeiten, Kennzeichnung von Abschnitten ohne gemessene Endpause und gemessener Zyklusdauer zwischen direkt zusammenhängenden gleichartigen Präambeln im selben RMT-Block. Keine Überbrückung von Messlücken, keine Ergänzung fehlender Bits, keine Protokollvalidierung. Filter wirkt ausschließlich auf die Anzeige; RAW-Daten bleiben unverändert. JavaScript-Tests einschließlich Filter, Anzeige, Zyklus und Blockgrenzen bestanden. Firmware-Build und Hardwaretest durch Anwender ausstehend.

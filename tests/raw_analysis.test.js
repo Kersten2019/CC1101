@@ -41,4 +41,28 @@ assert.equal(run('framed.records[1].pauseBeforeUs'),4456);
 assert.equal(run('framed.records[1].preambleFirst'),0);
 assert.equal(run('framed.records[1].pauseAfterUs'),17705);
 assert.equal(run('analyse([...pre,gap,{...payload[0],start:true},...payload.slice(1)],400).rows[1].preamble'),null);
+// Generic synthetic pulse timing: two directly adjacent measured frames.
+run('const serialFrames=analyse([...pre,gap,...payload,{duration:17705,level:0,start:false},...pre.map(p=>({...p,start:false})),gap,...payload,{duration:17000,level:0,start:false}],400,8)');
+assert.equal(run('serialFrames.records[1].cycleUs'),23*400+4456+16*400+17705);
+assert.equal(run('serialFrames.records[3].cycleUs'),null);
+assert.equal(run("summarizeRecords(serialFrames.records,'matched',23).filtered"),0);
+assert.equal(run("summarizeRecords(serialFrames.records,'matched',24).rows.length"),0);
+assert.equal(run("summarizeRecords(analyse(fixture,100).records,'preamble').rows.length"),0);
+assert.equal(run("summarizeRecords(analyse(fixture,100).records,'all').rows.length"),1);
+// A block boundary or intervening nonmatching pulse makes the next cycle unknown.
+assert.equal(run('analyse([...pre,gap,...payload,{duration:17705,level:0,start:false},...pre,gap],400).records[1].cycleUs'),null);
+assert.equal(run('analyse([...pre,gap,...payload,{duration:17705,level:0,start:false},{duration:150,level:1,start:false},...pre.map(p=>({...p,start:false})),gap],400).records[1].cycleUs'),null);
+assert.equal(run("analyse([...pre,gap,...payload],400).records[1].termination"),'end');
+// Changing the display filter must not affect measured records or their timing.
+assert.equal(run("summarizeRecords(serialFrames.records,'matched',23).rows.find(r=>r.preamble).cycle.count"),1);
+assert.equal(run("summarizeRecords(serialFrames.records,'matched',23).rows.find(r=>r.preamble).cycle.min"),23*400+4456+16*400+17705);
+assert.equal(run("serialFrames.records.length"),4);
+run(`el('bitUs').value='400';el('gapSymbols').value='8';el('viewMode').value='matched';el('expectedPreamble').value='23';rawPulses=[...pre,gap,...payload,{duration:17705,level:0,start:false}];renderAnalysis();`);
+assert.equal(run("el('analysisResults').children.length"),2);
+assert.match(run("el('analysisResults').children[1].children[1].textContent"),/Pause davor: 4456 µs/);
+assert.match(run("el('analysisResults').children[1].children[1].textContent"),/11.14 Symbole/);
+run("el('expectedPreamble').value='24';refreshView();");
+assert.equal(run("el('analysisResults').children.length"),0);
+assert.equal(run('lastAnalysis.records.length'),2);
 console.log('RAW analysis tests passed');
+
