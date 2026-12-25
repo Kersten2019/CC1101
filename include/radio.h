@@ -8,4 +8,6 @@ int prepareScan();
 int tuneScan(uint32_t hz);
 float scanRSSI();
 int stopScan();
+// Sends one fixed laboratory timing burst, never stored payload data.
+int testTiming(uint32_t bitTenths);
 }

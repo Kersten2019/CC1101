@@ -14,12 +14,14 @@
 #include "encoder_led.h"
 #include "signal_catalog.h"
 #include "signal_catalog_nav.h"
+#include "tx_timing_test.h"
 
-constexpr char VERSION[] = "0.6.0-alpha.4";
+constexpr char VERSION[] = "0.6.0-alpha.5";
 RotaryEncoder encoder(ENC_A, ENC_B, RotaryEncoder::LatchMode::TWO03);
 bool fsOK=false;
 int radioStatus=-1, page=-1, selected=0, firstVisible=0;
 int settingsRow=0, scannerRow=0;
+int remoteAction=1, remoteTestResult=TxTimingTest::NoResult;
 bool settingsEditing=false;
 int profileDraft=-1;
 bool rawKey=HIGH, stableKey=HIGH;
@@ -30,7 +32,7 @@ void render(){
   const bool active=page==2 && Sniffer::state().running;
   if(active && rawPainted)return;
   rawPainted=active;
-  Display::render(VERSION,page,selected,firstVisible,fsOK,radioStatus,settingsRow,settingsEditing,scannerRow,profileDraft);
+  Display::render(VERSION,page,selected,firstVisible,fsOK,radioStatus,settingsRow,settingsEditing,scannerRow,profileDraft,remoteAction,remoteTestResult);
 }
 
 void setup() {
@@ -69,6 +71,8 @@ void loop() {
     }else if(page==0){
       settingsRow=SignalCatalogNav::move(settingsRow,delta,SignalCatalog::count());
       render();
+    }else if(page==Display::RemoteDetailPage){
+      remoteAction=constrain(remoteAction+(int)delta,0,1);render();
     }else if((page==1||page==3)){
       if(profileDraft>=0)profileDraft=((profileDraft-(int)delta)%4+4)%4;
       else scannerRow=constrain(scannerRow+(int)delta,0,3);
@@ -104,8 +108,15 @@ void loop() {
     if(stableKey==LOW) {
       if(page==0){
         page=settingsRow<SignalCatalog::count()?Display::RemoteDetailPage:-1;
+        remoteAction=1;remoteTestResult=TxTimingTest::NoResult;
       }else if(page==Display::RemoteDetailPage){
-        page=0;
+        if(remoteAction==1)page=0;
+        else{
+          const auto* e=SignalCatalog::entry(settingsRow);
+          if(e&&TxTimingTest::eligible(e->frequencyHz,e->ook,e->bitTenths)&&!Sniffer::state().running&&!Scanner::state().running)
+            remoteTestResult=Radio::testTiming(e->bitTenths);
+          else remoteTestResult=ESP_ERR_INVALID_STATE;
+        }
       }else if((page==1||page==3)){
         if(scannerRow==0){if(Scanner::state().running)Scanner::stop();else Scanner::start();}
         else if(scannerRow==1)Scanner::resetPeak();

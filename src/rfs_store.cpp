@@ -46,7 +46,7 @@ bool readMetadata(fs::File& file,Metadata& meta){
   if(!file.seek(0)||file.read(h,HeaderBytes)!=HeaderBytes)return false;
   const uint16_t version=get16(h+4),len=get16(h+78);const uint32_t pulses=get32(h+16),blocks=get32(h+20);
   if(!len||len>MaxNameBytes)return false;
-  meta.version=version;meta.summaryBytes=0;meta.hasRaw=true;meta.observedPulses=pulses;meta.observedBlocks=blocks;meta.frequencyHz=get32(h+12);meta.ook=h[77]!=0;
+  meta.version=version;meta.summaryBytes=0;meta.hasRaw=true;meta.observedPulses=pulses;meta.observedBlocks=blocks;meta.frequencyHz=get32(h+12);meta.bitTenths=get32(h+68);meta.ook=h[77]!=0;
   if(version==Version&&!memcmp(h,"RFS1",4)){
     if(get16(h+6)!=HeaderBytes+len||file.size()!=fileBytes(len,pulses,blocks))return false;
   }else if(version==Version2&&!memcmp(h,"RFS2",4)){

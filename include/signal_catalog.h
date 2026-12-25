@@ -5,7 +5,7 @@ namespace SignalCatalog {
 constexpr size_t Capacity=128;
 struct Entry {
   char name[65], filename[49];
-  uint32_t frequencyHz, observedPulses, summaryBytes;
+  uint32_t frequencyHz, observedPulses, summaryBytes, bitTenths;
   uint16_t version;
   bool hasRaw, ook;
 };

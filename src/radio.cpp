@@ -3,6 +3,8 @@
 #include "board_pins.h"
 #include "logger.h"
 #include "rf_settings.h"
+#include "tx_timing_test.h"
+#include <driver/rmt.h>
 #include <Arduino.h>
 #include <SPI.h>
 #include <RadioLib.h>
@@ -70,4 +72,51 @@ int stopScan(){Sync::Guard lock(Sync::spi);
   if(rc)return rc;
   return device.standby();
 }
+int testTiming(uint32_t bitTenths){
+  Sync::Guard lock(Sync::spi);
+  if(initStatus)return initStatus;
+  const uint16_t us=TxTimingTest::symbolUs(bitTenths);
+  if(!us)return ESP_ERR_INVALID_ARG;
+  // ESP32-S3: TX channels 0..3, RAW RX uses channel 4.
+  constexpr rmt_channel_t channel=RMT_CHANNEL_2;
+  int rc=device.standby();
+  if(rc)return rc;
+  rc=device.setFrequency(DefaultFrequencyMHz);
+  if(!rc)rc=device.setOOK(true);
+  if(!rc)rc=device.setOutputPower(TxTimingTest::PowerDbm);
+  bool installed=false;
+  if(!rc){
+    rmt_config_t c={};
+    c.rmt_mode=RMT_MODE_TX;c.channel=channel;c.gpio_num=(gpio_num_t)RF_GDO0;
+    c.clk_div=80;c.mem_block_num=1;
+    c.tx_config.loop_en=false;c.tx_config.carrier_en=false;
+    c.tx_config.idle_output_en=true;c.tx_config.idle_level=RMT_IDLE_LEVEL_LOW;
+    rc=rmt_config(&c);
+    if(!rc){rc=rmt_driver_install(channel,0,0);installed=rc==0;}
+  }
+  if(!rc)rc=device.transmitDirectAsync();
+  if(!rc){
+    // Eight HIGH/LOW pairs with the observed symbol time; no recorded bits.
+    rmt_item32_t items[TxTimingTest::Pairs]={};
+    for(auto& item:items){item.level0=1;item.duration0=us;item.level1=0;item.duration1=us;}
+    delay(2);
+    rc=rmt_write_items(channel,items,TxTimingTest::Pairs,false);
+    if(!rc)rc=rmt_wait_tx_done(channel,pdMS_TO_TICKS(100));
+  }
+  if(installed)rmt_tx_stop(channel);
+  const int standbyResult=device.standby();
+  if(!rc)rc=standbyResult;
+  if(installed){
+    const int closeResult=rmt_driver_uninstall(channel);
+    if(!rc)rc=closeResult;
+  }
+  pinMode(RF_GDO0,INPUT);
+  if(!standbyResult){
+    const int restore=device.setOOK(RFSettings::ook());
+    if(!rc)rc=restore;
+  }
+  Logger::write(rc?"ERROR":"INFO",String("RMT TX Timingtest: ")+String(us)+" us; Paare="+String(TxTimingTest::Pairs)+"; Ergebnis="+String(rc));
+  return rc;
+}
+
 }

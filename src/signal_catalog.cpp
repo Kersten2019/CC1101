@@ -40,7 +40,7 @@ bool refreshIfDirty(bool fsOK){
       else {
         Entry& e=entries[used++];memset(&e,0,sizeof(e));
         strncpy(e.name,meta.name.c_str(),sizeof(e.name)-1);strncpy(e.filename,filename.c_str(),sizeof(e.filename)-1);
-        e.frequencyHz=meta.frequencyHz;e.observedPulses=meta.observedPulses;e.summaryBytes=meta.summaryBytes;
+        e.frequencyHz=meta.frequencyHz;e.observedPulses=meta.observedPulses;e.summaryBytes=meta.summaryBytes;e.bitTenths=meta.bitTenths;
         e.version=meta.version;e.hasRaw=meta.hasRaw;e.ook=meta.ook;
       }
     }

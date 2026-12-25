@@ -1,4 +1,4 @@
-# T-Embedded CC1101 – 0.6.0-alpha.4
+# T-Embedded CC1101 – 0.6.0-alpha.5
 
 LilyGO T-Embed CC1101, PlatformIO / Arduino. Portrait 170x320, 433.92 MHz radio initialization and receive-only RSSI scanner, no SD.
 
@@ -54,3 +54,5 @@ Scanner and Spectrum share the NVS profile (rfscan/profile): Breit 433.050–434
 - 2026-12-25 (0.6.0-alpha.3): RFS v2 mit separatem kompaktem Analysebereich (je beobachteter Bitfolge und Präambel eine Gruppe, exakte Bitlänge/HEX, Wiederholungszahlen und gemessene Zeitbereiche) und optionalem vollständigem RAW-Archiv. Browser speichert Analyse der gewählten Ansicht, standardmäßig mit RAW. Keine Ergänzung fehlender Daten, keine Protokollvalidierung. Dateimanager zeigt Version, RAW-Verfügbarkeit und gespeicherte Analyse nach CRC-Prüfung; RFS-v1-Metadaten bleiben lesbar, Dateien unverändert. Beschränkung auf 64 Analysegruppen/12 KiB, bei Überschreitung expliziter Fehler. JavaScript- und portable Format-Tests bestanden. Kein Boot-RAM-Index, kein TX; Firmware-Build und LittleFS-Hardwaretest durch Anwender ausstehend.
 
 - 2026-12-25 (0.6.0-alpha.4): Dynamisches Menü Fernbedienungen mit alphabetischem RFS-Metadatenindex im RAM (bis 128 Einträge), beim Start aus LittleFS und nach Speichern, Import, Umbenennen oder Löschen aktualisiert. Anzeige von Name, Frequenz, Modulation, RFS-Version, RAW-Verfügbarkeit, Pulszahl und Analysegröße; Auswahl und Zurück per Encoder. Kein Laden der RAW-/Analyse-Nutzdaten beim Boot, vollständige CRC-Prüfung weiterhin beim Lesen der Analyse. Keine Sendefunktion. Index-Refresh erfolgt außerhalb aktiver RF-Aufnahmen. Portabler Navigationstest; Firmware-Build und Hardwaretest ausstehend.
+
+- 2026-12-25 (0.6.0-alpha.5): HF-Timingtest im Signal-Detailmenü. Die gespeicherte Symbolzeit wird für acht fest definierte HIGH/LOW-Testpaare bei 433,92 MHz und niedriger Ausgangsleistung (-30 dBm) verwendet. Keine Übertragung von Aufnahmen oder Nutzdaten. Kein WLAN-TX-Endpunkt, kein automatisches Wiederholen. Nur bei gestopptem Scanner und Sniffer; RMT-TX mit 1 us Auflösung, danach Standby. Portabler Timingtest; Firmware-Build und HF-Hardwaretest ausstehend.

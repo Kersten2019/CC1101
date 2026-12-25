@@ -8,6 +8,7 @@
 #include "web_admin.h"
 #include "signal_catalog.h"
 #include "signal_catalog_nav.h"
+#include "tx_timing_test.h"
 #include <TFT_eSPI.h>
 #include <U8g2_for_TFT_eSPI.h>
 #include <LittleFS.h>
@@ -75,7 +76,7 @@ void begin(){
   tft.init();
   tft.setRotation(DISPLAY_ROTATION);
 }
-void render(const char* version,int page,int selected,int firstVisible,bool fsOK,int radioStatus,int settingsRow,bool editing,int scannerRow,int profileDraft) {
+void render(const char* version,int page,int selected,int firstVisible,bool fsOK,int radioStatus,int settingsRow,bool editing,int scannerRow,int profileDraft,int remoteAction,int remoteTestResult) {
   Sync::Guard stateLock(Sync::scan);
   Sync::Guard spiLock(Sync::spi);
   digitalWrite(RF_CS,HIGH);
@@ -122,13 +123,19 @@ void render(const char* version,int page,int selected,int firstVisible,bool fsOK
       const auto* entry=SignalCatalog::entry(settingsRow);
       if(entry){
         drawUI(tft,shortName(entry->name),8,84,TFT_WHITE,TFT_BLACK);
-        drawUI(tft,String(entry->frequencyHz/1000000.0,3)+" MHz",8,109,TFT_WHITE,TFT_BLACK);
-        drawUI(tft,entry->ook?"OOK":"Andere Modulation",8,131,TFT_LIGHTGREY,TFT_BLACK);
-        drawUI(tft,String("RFS v")+String(entry->version),8,153,TFT_WHITE,TFT_BLACK);
-        drawUI(tft,entry->hasRaw?"RAW vorhanden":"Ohne RAW",8,175,TFT_WHITE,TFT_BLACK);
-        drawUI(tft,String("Pulse: ")+String(entry->observedPulses),8,197,TFT_WHITE,TFT_BLACK);
-        drawUI(tft,String("Analyse: ")+String(entry->summaryBytes)+" B",8,219,TFT_WHITE,TFT_BLACK);
-        drawUI(tft,"Analyse im WebIF",8,249,TFT_LIGHTGREY,TFT_BLACK);
+        drawUI(tft,String(entry->frequencyHz/1000000.0,3)+" MHz / "+(entry->ook?"OOK":"FSK"),8,104,TFT_WHITE,TFT_BLACK);
+        drawUI(tft,String("RFS v")+String(entry->version)+(entry->hasRaw?" / RAW":" / ohne RAW"),8,124,TFT_WHITE,TFT_BLACK);
+        drawUI(tft,String("Pulse: ")+String(entry->observedPulses),8,144,TFT_WHITE,TFT_BLACK);
+        drawUI(tft,String("Analyse: ")+String(entry->summaryBytes)+" B",8,164,TFT_WHITE,TFT_BLACK);
+        drawUI(tft,String("Symbol: ")+String(entry->bitTenths/10.0,1)+" us",8,184,TFT_WHITE,TFT_BLACK);
+        const bool eligible=TxTimingTest::eligible(entry->frequencyHz,entry->ook,entry->bitTenths);
+        if(remoteTestResult!=TxTimingTest::NoResult)
+          drawUI(tft,remoteTestResult==0?String("Timingtest OK"):String("Fehler: ")+String(remoteTestResult),8,209,remoteTestResult==0?TFT_GREEN:TFT_RED,TFT_BLACK);
+        for(int i=0;i<2;i++){
+          int y=229+25*i;uint16_t bg=remoteAction==i?TFT_DARKGREEN:0x18E3;
+          tft.fillRoundRect(4,y,158,23,4,bg);
+          drawUI(tft,i==0?(eligible?"HF-Timingtest":"Test nicht verfügbar"):"Zurück",8,y+5,(i==0&&!eligible)?TFT_LIGHTGREY:TFT_WHITE,bg);
+        }
       }else drawUI(tft,"Nicht verfügbar",8,84,TFT_YELLOW,TFT_BLACK);
     } else if(page==1) {
       updateScanner();
@@ -232,7 +239,7 @@ void render(const char* version,int page,int selected,int firstVisible,bool fsOK
       drawUI(tft,"Noch nicht aktiv",8,126,TFT_LIGHTGREY,TFT_BLACK);
     }
     tft.setTextColor(TFT_GREEN,TFT_BLACK);
-    drawUI(tft,(page==EncoderPage||page==RFPage||page==SnifferConfigPage)?(editing?"Druck: Speichern":"Druck: OK"):((page==1||page==3)&&profileDraft>=0?"Druck: Speichern":((page==0||page==1||page==2||page==3||page==6||page==7)?"Druck: OK":"Druck: Zurück")),8,284,TFT_GREEN,TFT_BLACK);
+    drawUI(tft,(page==EncoderPage||page==RFPage||page==SnifferConfigPage)?(editing?"Druck: Speichern":"Druck: OK"):((page==1||page==3)&&profileDraft>=0?"Druck: Speichern":((page==0||page==RemoteDetailPage||page==1||page==2||page==3||page==6||page==7)?"Druck: OK":"Druck: Zurück")),8,284,TFT_GREEN,TFT_BLACK);
   }
   tft.setTextColor(TFT_GREEN,TFT_BLACK);
   drawUI(tft,Sniffer::state().running?"RF RX RAW":(Scanner::state().running?"RF RX SCAN":"RF STANDBY"),8,302,TFT_GREEN,TFT_BLACK);
