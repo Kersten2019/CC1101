@@ -40,37 +40,69 @@ bool validName(const String& name){
   for(unsigned i=0;i<name.length();i++){const uint8_t ch=name[i];if(ch<32||ch==127)return false;}
   return true;
 }
-bool readName(fs::File& file,String& name){
+bool readMetadata(fs::File& file,Metadata& meta){
   using namespace RfsFormat;
-  uint8_t h[HeaderBytes];if(!file.seek(0)||file.read(h,sizeof(h))!=sizeof(h)||memcmp(h,"RFS1",4)||get16(h+4)!=Version)return false;
-  const uint16_t len=get16(h+78);if(!len||len>MaxNameBytes||get16(h+6)!=HeaderBytes+len||file.size()!=fileBytes(len,get32(h+16),get32(h+20)))return false;
+  uint8_t h[HeaderBytes2]={};
+  if(!file.seek(0)||file.read(h,HeaderBytes)!=HeaderBytes)return false;
+  const uint16_t version=get16(h+4),len=get16(h+78);const uint32_t pulses=get32(h+16),blocks=get32(h+20);
+  if(!len||len>MaxNameBytes)return false;
+  meta.version=version;meta.summaryBytes=0;meta.hasRaw=true;meta.observedPulses=pulses;meta.observedBlocks=blocks;
+  if(version==Version&&!memcmp(h,"RFS1",4)){
+    if(get16(h+6)!=HeaderBytes+len||file.size()!=fileBytes(len,pulses,blocks))return false;
+  }else if(version==Version2&&!memcmp(h,"RFS2",4)){
+    if(file.read(h+HeaderBytes,HeaderBytes2-HeaderBytes)!=HeaderBytes2-HeaderBytes)return false;
+    const uint32_t flags=get32(h+100);if(flags&~FlagRaw)return false;
+    meta.hasRaw=flags&FlagRaw;meta.summaryBytes=get32(h+96);meta.observedPulses=get32(h+104);meta.observedBlocks=get32(h+108);
+    if(meta.summaryBytes>MaxSummaryBytes||get16(h+6)!=HeaderBytes2+len||
+       file.size()!=fileBytes2(len,meta.summaryBytes,pulses,blocks)||
+       (meta.hasRaw?(pulses!=meta.observedPulses||blocks!=meta.observedBlocks):bool(pulses||blocks||!meta.summaryBytes)))return false;
+  }else return false;
   char n[MaxNameBytes+1];if(file.read((uint8_t*)n,len)!=len)return false;n[len]=0;
-  name=String(n);return name.length()==len&&validName(name);
+  meta.name=String(n);return meta.name.length()==len&&validName(meta.name);
 }
-bool save(const String& id,const String& name,const Analysis& analysis,const Sniffer::State& raw,String& filename,String& error){
+bool readName(fs::File& file,String& name){Metadata m;if(!readMetadata(file,m))return false;name=m.name;return true;}
+bool readSummary(const String& filename,Metadata& meta,String& summary,String& error){
+  const String path="/signals/"+filename;
+  fs::File f=LittleFS.open(path,"r");
+  if(!f||!readMetadata(f,meta)){error="Keine gueltige RFS-Datei";return false;}
+  const uint64_t size=f.size();const size_t offset=(meta.version==RfsFormat::Version?RfsFormat::HeaderBytes:RfsFormat::HeaderBytes2)+meta.name.length();
+  f.close();
+  if(!verify(path.c_str(),size)){error="CRC-Pruefung fehlgeschlagen";return false;}
+  summary="";
+  if(!meta.summaryBytes)return true;
+  f=LittleFS.open(path,"r");if(!f||!f.seek(offset)||!summary.reserve(meta.summaryBytes+1)){error="Analyse konnte nicht geladen werden";return false;}
+  for(uint32_t i=0;i<meta.summaryBytes;i++){const int ch=f.read();if(ch<0){error="Analyse konnte nicht gelesen werden";return false;}summary+=(char)ch;}
+  uint32_t rows=0;
+  if(!RfsFormat::validateSummary(summary.c_str(),summary.length(),meta.observedPulses,rows)){error="Ungueltige Analysedaten";return false;}
+  return true;
+}
+bool save(const String& id,const String& name,const Analysis& analysis,const Sniffer::State& raw,const String& summary,bool includeRaw,String& filename,String& error){
   using namespace RfsFormat;
   if(!validName(name)||id.length()!=16||!raw.count||raw.running){error="Ungueltige Aufnahme oder Name";return false;}
   for(unsigned i=0;i<id.length();i++)if(!isxdigit((unsigned char)id[i])){error="Ungueltige ID";return false;}
+  uint32_t rows=0;if(!validateSummary(summary.c_str(),summary.length(),raw.count,rows)||(!includeRaw&&!rows)){error="Ungueltige oder fehlende Analysedaten";return false;}
   filename=uniqueFilename(name);
   if(!filename.length()){error="Kein freier Dateiname";return false;}
   const String path="/signals/"+filename;
   if(LittleFS.exists(TempPath)&&!LittleFS.remove(TempPath)){error="Temporaere Datei nicht entfernbar";return false;}
-  const uint64_t bytes=fileBytes(name.length(),raw.count,raw.blockRecords);
+  const uint32_t storedPulses=includeRaw?raw.count:0,storedBlocks=includeRaw?raw.blockRecords:0;
+  const uint64_t bytes=fileBytes2(name.length(),summary.length(),storedPulses,storedBlocks);
   const size_t total=LittleFS.totalBytes(), used=LittleFS.usedBytes();
   if(used>total||bytes+8192>uint64_t(total-used)){error="Nicht genug freier LittleFS-Speicher";return false;}
   fs::File file=LittleFS.open(TempPath,"w");if(!file){error="Datei konnte nicht angelegt werden";return false;}
-  uint8_t h[HeaderBytes]={};memcpy(h,"RFS1",4);put16(h+4,Version);put16(h+6,HeaderBytes+name.length());
-  put32(h+8,raw.captureId);put32(h+12,raw.frequencyHz);put32(h+16,raw.count);put32(h+20,raw.blockRecords);
+  uint8_t h[HeaderBytes2]={};memcpy(h,"RFS2",4);put16(h+4,Version2);put16(h+6,HeaderBytes2+name.length());
+  put32(h+8,raw.captureId);put32(h+12,raw.frequencyHz);put32(h+16,storedPulses);put32(h+20,storedBlocks);
   put32(h+24,raw.dropped);put32(h+28,raw.edgeErrors);put32(h+32,raw.overwritten);put32(h+36,raw.blockRecordDrops);
   put32(h+40,raw.idleUs);put32(h+44,raw.filterUs);put32(h+48,(uint32_t)raw.error);put64(h+52,raw.wallUs);put64(h+60,raw.capturedUs);
   put32(h+68,analysis.bitTenths);put16(h+72,analysis.gapSymbols);h[74]=analysis.tolerance;h[75]=analysis.preambleBits;
   h[76]=raw.rmt?1:0;h[77]=raw.ook?1:0;put16(h+78,name.length());memcpy(h+80,id.c_str(),16);
-  Writer writer(file);bool ok=writer.write(h,sizeof(h))&&writer.write((const uint8_t*)name.c_str(),name.length());
-  for(uint32_t i=0;ok&&i<raw.count;i++){
+  put32(h+96,summary.length());put32(h+100,includeRaw?FlagRaw:0);put32(h+104,raw.count);put32(h+108,raw.blockRecords);
+  Writer writer(file);bool ok=writer.write(h,sizeof(h))&&writer.write((const uint8_t*)name.c_str(),name.length())&&writer.write((const uint8_t*)summary.c_str(),summary.length());
+  for(uint32_t i=0;ok&&i<storedPulses;i++){
     Sniffer::Pulse p;if(!Sniffer::pulse(i,p)){ok=false;break;}
     uint8_t b[PulseBytes];pulse(b,p.us,p.duration,p.high,p.blockStart);ok=writer.write(b,sizeof(b));
   }
-  for(uint32_t i=0;ok&&i<raw.blockRecords;i++){
+  for(uint32_t i=0;ok&&i<storedBlocks;i++){
     Sniffer::Block b;if(!Sniffer::block(i,b)){ok=false;break;}
     uint8_t v[BlockBytes];block(v,b.readUs,b.firstPulse,b.pulseCount,b.durationUs,b.batchIndex);ok=writer.write(v,sizeof(v));
   }
@@ -97,4 +129,5 @@ bool renameFromDisplayName(const String& current,String& filename,String& error)
   return true;
 }
 }
+
 

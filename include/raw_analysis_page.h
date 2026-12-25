@@ -28,6 +28,8 @@ constexpr char Html[] = R"HTML(
 <section><h2>Aufnahme speichern</h2>
 <label for="recordingName">Anzeigename</label>
 <input id="recordingName" maxlength="64" placeholder="Name der Messung" style="width:100%">
+<label style="display:block;margin:8px 0"><input type="checkbox" id="includeRaw" checked> Vollständige RAW-Aufnahme mitspeichern</label>
+<p>Gespeichert wird die Analyse der gewählten Ansicht. Gleiche Bitfolgen werden zusammengefasst. Ohne RAW-Aufnahme bleiben nur die Analysewerte erhalten.</p>
 <button id="saveRaw" disabled>Aufnahme in LittleFS speichern</button>
 <p id="saveStatus" role="status">Zuerst RAW-Daten laden und auswerten.</p>
 <a class="back" href="/files">Zum Dateimanager</a>
@@ -227,13 +229,43 @@ function refreshView(){if(lastAnalysis&&lastConfig)renderResults(lastAnalysis,la
 el('viewMode').onchange=refreshView;
 el('expectedPreamble').onchange=refreshView;
 el('analyseRaw').onclick=renderAnalysis;
+function buildArchiveSummary(records,mode,expected){
+  const groups=new Map();
+  function range(row,minKey,maxKey,value){
+    if(value===null)return;
+    row[minKey]=row[minKey]?Math.min(row[minKey],value):value;row[maxKey]=Math.max(row[maxKey],value);
+  }
+  for(const rec of records){
+    // Store observations, not guessed or reconstructed bits; standalone preambles
+    // are represented with the following observed section where available.
+    if(rec.kind==='Präambel')continue;
+    if((mode==='matched'&&(!rec.preamble||rec.preamble.length!==expected))||(mode==='preamble'&&!rec.preamble))continue;
+    const key=(rec.preamble||'')+'|'+rec.bits;
+    let row=groups.get(key);
+    if(!row){
+      if(groups.size>=64)throw Error('Zu viele unterschiedliche Abschnitte. Ansicht einschränken.');
+      row={preBits:rec.preamble?rec.preamble.length:0,preHex:rec.preamble?bitsToHex(rec.preamble):'-',bits:rec.bits.length,hex:rec.hex,count:0,ends:0,beforeMin:0,beforeMax:0,afterMin:0,afterMax:0,cycleMin:0,cycleMax:0,cycles:0};
+      groups.set(key,row);
+    }
+    row.count++;if(rec.pauseAfterUs!==null)row.ends++;if(rec.cycleUs!==null)row.cycles++;
+    range(row,'beforeMin','beforeMax',rec.pauseBeforeUs);range(row,'afterMin','afterMax',rec.pauseAfterUs);range(row,'cycleMin','cycleMax',rec.cycleUs);
+  }
+  const summary=Array.from(groups.values(),r=>[r.preBits,r.preHex,r.bits,r.hex,r.count,r.ends,r.beforeMin,r.beforeMax,r.afterMin,r.afterMax,r.cycleMin,r.cycleMax,r.cycles].join(',')).join('\n');
+  if(summary.length>12288)throw Error('Analysebereich zu groß. Ansicht einschränken.');
+  return summary;
+}
 el('saveRaw').onclick=async()=>{
   if(saving||!captureId||!lastConfig)return;
   const name=el('recordingName').value.trim(), expected=Number(el('expectedPreamble').value);
   if(!name||new TextEncoder().encode(name).length>64){el('saveStatus').textContent='Bitte einen Namen mit höchstens 64 UTF-8-Bytes eingeben.';return;}
   if(!Number.isInteger(expected)||expected<12||expected>128){el('saveStatus').textContent='Ungültige Präambellänge.';return;}
+  const includeRaw=el('includeRaw').checked;
+  let summary;
+  try{summary=buildArchiveSummary(lastAnalysis.records,el('viewMode').value,expected);}
+  catch(e){el('saveStatus').textContent=e.message;return;}
+  if(!summary&&!includeRaw){el('saveStatus').textContent='Keine analysierten Abschnitte in dieser Ansicht.';return;}
   saving=true;el('saveRaw').disabled=true;el('loadRaw').disabled=true;el('analyseRaw').disabled=true;
-  const body=new URLSearchParams({token:rawSaveToken,capture:captureId,name,bitTenths:String(Math.round(lastConfig.bitUs*10)),gapSymbols:String(lastConfig.gapSymbols),tolerance:String(Math.round(lastConfig.tolerance*100)),preambleBits:String(expected)});
+  const body=new URLSearchParams({token:rawSaveToken,capture:captureId,name,bitTenths:String(Math.round(lastConfig.bitUs*10)),gapSymbols:String(lastConfig.gapSymbols),tolerance:String(Math.round(lastConfig.tolerance*100)),preambleBits:String(expected),includeRaw:includeRaw?'1':'0',summary});
   el('saveStatus').textContent='Aufnahme wird gespeichert und geprüft …';
   try{
     const r=await fetch('/raw-analysis/save',{method:'POST',body,cache:'no-store'});
@@ -259,6 +291,7 @@ el('loadRaw').onclick=async()=>{
 };
 </script>)HTML";
 }
+
 
 
 

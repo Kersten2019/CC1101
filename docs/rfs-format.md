@@ -36,3 +36,20 @@ Pulse record (9 bytes): time_us (uint32), duration_us (uint32), flags (uint8: bi
 Block record (24 bytes): dequeue_us (uint64), first_pulse_index (uint32), pulse_count (uint32), interval_sum_us (uint32), batch_index (uint32). Includes empty records; dequeue time is software time, not an RF hardware timestamp.
 
 Writes use `/rfs-write.tmp`, verify length and CRC from flash, then rename to the final name. No overwrite of an existing signal, no automatic formatting. The browser sends the capture generation and last applied analysis settings; if the currently stopped capture differs, saving is refused. Derived analysis results are reproducible from the raw records and settings; they are not duplicated in the file. The file manager displays the name from a structurally valid header, without re-reading all bytes on each page load. Full CRC verification is performed during save; loading and verification of existing files for analysis is a later feature.
+
+## RFS v2 (firmware 0.6.0-alpha.3)
+
+The first 96 header bytes retain the field offsets above, except the magic is `RFS2`, version is 2, the header length includes the 112-byte fixed header plus name, and pulse/block counts at offsets 16 and 20 refer to **stored** RAW records (zero if omitted). Extension:
+
+| Offset | Bytes | Field |
+|---:|---:|---|
+| 96 | 4 | Analysis section size in bytes |
+| 100 | 4 | Flags: bit 0 = full RAW archive present; other bits zero |
+| 104 | 4 | Observed pulse count, regardless of archive option |
+| 108 | 4 | Observed block record count, regardless of archive option |
+
+Layout: fixed header (112 bytes), display name, analysis section, optional RAW pulse records, optional RAW block records, CRC32 (same as v1). The analysis section is ASCII CSV, without a column header, LF-separated (no trailing LF required). Each row contains precisely 13 fields:
+
+`preamble_bits,preamble_hex,data_bits,data_hex,count,end_count,pause_before_min_us,pause_before_max_us,pause_after_min_us,pause_after_max_us,cycle_min_us,cycle_max_us,cycle_count`
+
+All lengths and counts are unsigned decimal; hex uppercase, right-zero-padded to the next nibble as in the UI. A preamble length of zero uses `-` for its hex. Unknown or absent time ranges use 0/0 (never manufactured). Count is the number of observations; end_count counts measured trailing pauses; cycle_count counts measured contiguous cycles. The summary combines identical observed data/preamble strings in the selected browser view regardless of termination reason; standalone preamble observations are not separately duplicated. The view selection limits which groups are retained, and does not change the RAW archive. Summary length at most 12,288 bytes and 64 groups; the UI refuses rather than silently truncates. Analysis-only saves require at least one group. RAW-inclusive saves may have an empty summary. The server validates row shape, bounds, lengths and timing consistency before saving, and verifies the whole file CRC before rename. The file manager reads either v1 or v2 metadata and displays the saved v2 analysis after CRC verification; v1 files are not automatically converted. These are diagnostic observations, not validated protocol messages or transmission instructions.

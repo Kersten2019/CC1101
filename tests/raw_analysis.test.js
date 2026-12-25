@@ -82,8 +82,14 @@ assert.equal(run('framed.records[1].errorSum'),0);
 assert.equal(run('summarizeRecords(serialFrames.records).rows.find(r=>r.preamble).pulseCount'),32);
 assert.match(run("el('pulseSummary').textContent"),/Gemessene Einzelsymbol-Pulsdauer/);
 assert.ok(run("el('pulseHistogram').children.length")>0);
+// Archive groups combine duplicate observations without repeating their data.
+assert.equal(run("buildArchiveSummary(serialFrames.records,'matched',23).split('\\n').length"),1);
+assert.equal(run("buildArchiveSummary(serialFrames.records,'matched',23).split(',')[4]"),'2');
+assert.equal(run("buildArchiveSummary(serialFrames.records,'matched',23).split(',')[12]"),'1');
+assert.equal(run("buildArchiveSummary(serialFrames.records,'matched',24)"),'');
 // Saving must refer to the loaded capture generation and last applied analysis.
 (async()=>{
+  let expectedRaw='1';
   context.fetch=async(path,opts)=>{
     assert.equal(path,'/raw-analysis/save');
     assert.equal(opts.method,'POST');
@@ -92,14 +98,20 @@ assert.ok(run("el('pulseHistogram').children.length")>0);
     assert.equal(opts.body.get('name'),'Testaufnahme');
     assert.equal(opts.body.get('bitTenths'),'4000');
     assert.equal(opts.body.get('tolerance'),'25');
+    assert.equal(opts.body.get('includeRaw'),expectedRaw);
+    assert.match(opts.body.get('summary'),/^23,AAAAAA,16,/);
     return {ok:true,text:async()=>'Gespeichert'};
   };
-  run("captureId='42';el('recordingName').value='Testaufnahme';el('expectedPreamble').value='23';el('tolerancePercent').value='25';renderAnalysis()");
+  run("captureId='42';el('recordingName').value='Testaufnahme';el('includeRaw').checked=true;el('expectedPreamble').value='23';el('tolerancePercent').value='25';renderAnalysis()");
   assert.equal(run("el('saveRaw').disabled"),false);
+  await run("el('saveRaw').onclick()");
+  assert.equal(run("el('saveStatus').textContent"),'Gespeichert');
+  expectedRaw='0';run("el('includeRaw').checked=false;");
   await run("el('saveRaw').onclick()");
   assert.equal(run("el('saveStatus').textContent"),'Gespeichert');
   console.log('RAW analysis tests passed');
 })().catch(err=>{console.error(err);process.exitCode=1;});
+
 
 
 

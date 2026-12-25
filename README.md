@@ -1,4 +1,4 @@
-# T-Embedded CC1101 – 0.6.0-alpha.2
+# T-Embedded CC1101 – 0.6.0-alpha.3
 
 LilyGO T-Embed CC1101, PlatformIO / Arduino. Portrait 170x320, 433.92 MHz radio initialization and receive-only RSSI scanner, no SD.
 
@@ -50,3 +50,5 @@ Scanner and Spectrum share the NVS profile (rfscan/profile): Breit 433.050–434
 - 2026-12-25 (0.6.0-alpha.1): Versioniertes RFS-Dateiformat für RAW-Messungen ([Formatspezifikation](docs/rfs-format.md)). Nach Stopp und Auswertung kann der Anwender einen Anzeigenamen vergeben und die aktuelle Aufnahme in LittleFS sichern. Speicherung mit eindeutiger ID, originalen Puls- und Blockdaten, Aufnahmeparametern und Analysekonfiguration, CRC32 und verifiziertem temporärem Schreiben vor Umbenennung. Aufnahme-ID verhindert Speichern einer zwischenzeitlich geänderten Aufnahme. Vorhandener Dateimanager zeigt den Namen aus dem Header und erlaubt Download/Löschen. Keine Neuberechnung oder Duplizierung der Analyseergebnisse in der Datei, kein Laden der gespeicherten Signale in RAM und keine Sendefunktion. Empfangsparameter und TFT unverändert. JavaScript- und portable Format-Tests bestanden; Firmware-Build/LittleFS-Hardwaretest durch Anwender ausstehend.
 
 - 2026-12-25 (0.6.0-alpha.2): Lesbare RFS-Dateinamen aus dem Anzeigenamen, Leerzeichen als Unterstrich, deutsche Umlaute umgeschrieben, Kollisionssuffix `_2` usw.; die interne ID im Dateiheader bleibt unverändert. Im Dateimanager kann eine vorhandene RFS-Datei nach CRC-Prüfung explizit umbenannt werden. Kein Überschreiben bestehender Dateien. Portabler Dateiformat-/Namens-Test bestanden; Firmware-Build und LittleFS-Hardwaretest ausstehend.
+
+- 2026-12-25 (0.6.0-alpha.3): RFS v2 mit separatem kompaktem Analysebereich (je beobachteter Bitfolge und Präambel eine Gruppe, exakte Bitlänge/HEX, Wiederholungszahlen und gemessene Zeitbereiche) und optionalem vollständigem RAW-Archiv. Browser speichert Analyse der gewählten Ansicht, standardmäßig mit RAW. Keine Ergänzung fehlender Daten, keine Protokollvalidierung. Dateimanager zeigt Version, RAW-Verfügbarkeit und gespeicherte Analyse nach CRC-Prüfung; RFS-v1-Metadaten bleiben lesbar, Dateien unverändert. Beschränkung auf 64 Analysegruppen/12 KiB, bei Überschreitung expliziter Fehler. JavaScript- und portable Format-Tests bestanden. Kein Boot-RAM-Index, kein TX; Firmware-Build und LittleFS-Hardwaretest durch Anwender ausstehend.

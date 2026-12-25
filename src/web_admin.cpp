@@ -5,6 +5,7 @@
 #include "sniffer.h"
 #include "raw_analysis_page.h"
 #include "rfs_store.h"
+#include "rfs_format.h"
 #include <Preferences.h>
 #include <DNSServer.h>
 #include <ESPmDNS.h>
@@ -173,10 +174,14 @@ void setupWeb() {
     if(!unsignedArg("bitTenths",100,20000,bit)||!unsignedArg("gapSymbols",3,100,gap)||!unsignedArg("tolerance",5,49,tolerance)||!unsignedArg("preambleBits",12,128,preamble)){web.send(400,"text/plain","Ungueltige Analyseparameter");return;}
     String name=web.arg("name");name.trim();
     if(!RfsStore::validName(name)){web.send(400,"text/plain","Ungueltiger Name (max. 64 UTF-8-Bytes)");return;}
+    uint32_t includeRaw;
+    if(!unsignedArg("includeRaw",0,1,includeRaw)||!web.hasArg("summary")){web.send(400,"text/plain","Speicheroption fehlt");return;}
+    const String summary=web.arg("summary");uint32_t rows=0;
+    if(!RfsFormat::validateSummary(summary.c_str(),summary.length(),raw.count,rows)||(!includeRaw&&!rows)){web.send(400,"text/plain","Ungueltige oder fehlende Analysedaten");return;}
     const String id=randomHex();String filename,error;
     const RfsStore::Analysis config{bit,(uint16_t)gap,(uint8_t)tolerance,(uint8_t)preamble};
-    if(!RfsStore::save(id,name,config,raw,filename,error)){Logger::write("ERROR","RFS Speichern: "+error);web.send(500,"text/plain; charset=utf-8",error);return;}
-    Logger::write("INFO","RFS gespeichert: "+filename+"; Pulse="+String(raw.count));
+    if(!RfsStore::save(id,name,config,raw,summary,includeRaw!=0,filename,error)){Logger::write("ERROR","RFS Speichern: "+error);web.send(500,"text/plain; charset=utf-8",error);return;}
+    Logger::write("INFO","RFS gespeichert: "+filename+"; Analysegruppen="+String(rows)+"; RAW="+String(includeRaw?"ja":"nein"));
     web.sendHeader("Cache-Control","no-store");web.send(200,"text/plain; charset=utf-8","Gespeichert und CRC geprüft: "+name+" ("+filename+")");
   });
   web.on("/logs",HTTP_GET,[]{
@@ -365,9 +370,14 @@ form.addEventListener('submit',function(e){
           if(slash>=0)n=n.substring(slash+1);
           if(!f.isDirectory() && validName(n)) {
             ++count;
-            String label;
-            const bool named=n.endsWith(".rfs")&&RfsStore::readName(f,label);
+            RfsStore::Metadata meta;
+            const bool named=n.endsWith(".rfs")&&RfsStore::readMetadata(f,meta);
+            const String label=named?meta.name:n;
             h+="<div class='filecard'><b>"+htmlEscape(named?label:n)+"</b><p>"+(named?htmlEscape(n)+" | ":"")+String(f.size())+" Bytes</p><a class='download' href='/download?name="+n+"' download>Download</a>";
+            if(named){
+              h+="<p>RFS v"+String(meta.version)+" | "+String(meta.hasRaw?"RAW vorhanden":"Nur Analyse")+"</p>";
+              h+="<a class='back' href='/rfs/analysis?name="+n+"'>Gespeicherte Analyse ansehen</a>";
+            }
             if(named)h+="<form method='post' action='/rfs/rename?token="+token+"&amp;name="+n+"'><button>Dateiname aus Anzeigename</button></form>";
             h+="<form method='post' action='/delete?token="+token+"&amp;name="+n+"'><button class='remove'>Loeschen</button></form></div>";
           }
@@ -408,6 +418,34 @@ form.addEventListener('submit',function(e){
     web.sendHeader("Content-Disposition","attachment; filename=\""+n+"\"");
     web.streamFile(f,"application/octet-stream");
     Logger::write("INFO","Datei Download: "+n);
+  });
+  web.on("/rfs/analysis",HTTP_GET,[]{
+    if(!auth())return;
+    if(!fsOK){web.send(503,"text/plain","LittleFS nicht bereit");return;}
+    if(Sniffer::state().running||Scanner::state().running){web.send(409,"text/plain","Bitte Funkaufnahme zuerst stoppen");return;}
+    const String n=web.arg("name");
+    if(!validName(n)||!n.endsWith(".rfs")){web.send(400);return;}
+    RfsStore::Metadata meta;String summary,error;
+    if(!RfsStore::readSummary(n,meta,summary,error)){web.send(400,"text/plain; charset=utf-8",error);return;}
+    String h=pageHead("Gespeicherte Analyse");
+    h+="<section><h2>"+htmlEscape(meta.name)+"</h2><p>RFS v"+String(meta.version)+" | "+String(meta.hasRaw?"RAW vorhanden":"Nur Analyse")+" | Ursprüngliche Pulse: "+String(meta.observedPulses)+" | CRC geprüft</p><p>Aufgezeichnete Beobachtungen, keine Protokollvalidierung.</p></section>";
+    if(!summary.length())h+="<section><p>Keine gespeicherten Analysegruppen vorhanden. RFS-v1 enthält ausschließlich RAW-Messdaten.</p></section>";
+    else {
+      auto range=[](uint32_t mn,uint32_t mx){return mn?(mn==mx?String(mn):String(mn)+"–"+String(mx))+" µs":String("nicht gemessen");};
+      const char* base=summary.c_str();size_t start=0;
+      while(start<summary.length()){
+        size_t end=start;while(end<summary.length()&&base[end]!='\n')end++;
+        RfsFormat::SummaryRecord r;if(!RfsFormat::parseSummaryRow(base+start,end-start,r))break;
+        const size_t hexOffset=r.hex-base,preOffset=r.preambleHex-base;
+        h+="<section><h2>"+String(r.bits)+" Bit | "+String(r.count)+"×</h2><p>Abschnitte mit Endpause: "+String(r.endCount)+"</p><pre>";
+        if(r.preambleBits)h+="Präambel: "+summary.substring(preOffset,preOffset+r.preambleHexLen)+" ("+String(r.preambleBits)+" Bit)\nPause davor: "+range(r.pauseBeforeMin,r.pauseBeforeMax)+"\n";
+        String bits;bits.reserve(r.bits);
+        for(size_t i=0;i<r.hexLen;i++){const char digit=r.hex[i];const unsigned value=digit<='9'?digit-'0':digit-'A'+10;for(int bit=3;bit>=0&&bits.length()<r.bits;bit--)bits+=(value&(1U<<bit))?'1':'0';}
+        h+="HEX: "+summary.substring(hexOffset,hexOffset+r.hexLen)+"\nBIN: "+bits+"\nPause danach: "+range(r.pauseAfterMin,r.pauseAfterMax)+"\nZykluszeit: "+range(r.cycleMin,r.cycleMax)+" ("+String(r.cycleCount)+"× gemessen)</pre></section>";
+        start=end+1;
+      }
+    }
+    h+="<a class='back' href='/files'>Zum Dateimanager</a>";sendPage(h);
   });
   web.on("/rfs/rename",HTTP_POST,[]{
     if(!allowed()){web.send(403);return;}
@@ -516,5 +554,6 @@ bool ready(){return wifiOK;}
 String network(){return setupMode?ssid:savedSSID;}
 String address(){return (setupMode?WiFi.softAPIP():WiFi.localIP()).toString();}
 }
+
 
 
