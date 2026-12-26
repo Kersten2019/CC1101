@@ -1,4 +1,4 @@
-# T-Embedded CC1101 – 0.6.0-alpha.9
+# T-Embedded CC1101 – 0.6.0-alpha.10
 
 LilyGO T-Embed CC1101, PlatformIO / Arduino. Portrait 170x320, 433.92 MHz radio initialization and receive-only RSSI scanner, no SD.
 
@@ -64,3 +64,5 @@ Scanner and Spectrum share the NVS profile (rfscan/profile): Breit 433.050–434
 - 2026-12-26 (0.6.0-alpha.8): CRC32-Prüfung aller aufgenommenen Katalogeinträge beim Start und nach Dateiverwaltungsänderungen; bis 256 KiB PSRAM-Cache für kompakte Analysegruppen, keine RAW-Nutzdaten im RAM-Index. Bei Cachelimit weiterhin geprüfte Metadaten und Gesamtstatistik, Analyse im WebIF verfügbar. TFT zeigt Gruppen, Bitlänge und Zahl strukturell begrenzter Beobachtungen (Präambel und Endpause, keine Protokollvalidierung), HEX/BIN weiterhin nur WebIF. Beide feste HF-Testfunktionen jetzt unter eigenem Menüpunkt HF-Diagnose, jeweils 400 us. RFS-Dateiformat unverändert; portable Tests, Firmware-Build und Hardwaretest ausstehend.
 
 - 2026-12-26 (0.6.0-alpha.9): Build-Korrektur in main.cpp (überzählige schließende Klammer im Encoder-Diagnosezweig entfernt). Host-Syntaxprüfung mit Arduino-Stubs und fünf portable Tests bestanden; tatsächlicher ESP32-Build ausstehend.
+
+- 2026-12-27 (0.6.0-alpha.10): Ausgangsleistung der beiden festen HF-Diagnosetests von -10 auf 0 dBm erhöht (nominell 1 mW). TFT-Anzeige und portabler Timingtest an die gemeinsame Leistungskonstante angepasst. Signalform, Frequenz, Pausen und Empfang unverändert. Kein Senden gespeicherter Nutzdaten. Portabler Timingtest bestanden; ESP32-Firmware-Build und HF-Hardwaretest ausstehend.

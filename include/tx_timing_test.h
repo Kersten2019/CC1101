@@ -2,7 +2,7 @@
 #include <stdint.h>
 namespace TxTimingTest {
 constexpr uint32_t FrequencyHz=433920000;
-constexpr int8_t PowerDbm=-10;
+constexpr int8_t PowerDbm=0;
 constexpr unsigned Pairs=8, Bursts=5;
 constexpr uint32_t GapMs=200;
 constexpr uint32_t MinBitTenths=2000, MaxBitTenths=10000;

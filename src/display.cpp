@@ -139,7 +139,7 @@ void render(const char* version,int page,int selected,int firstVisible,bool fsOK
       }else drawUI(tft,"Nicht verfügbar",8,84,TFT_YELLOW,TFT_BLACK);
     } else if(page==DiagnosticsPage){
       drawUI(tft,"433,920 MHz / OOK",8,84,TFT_WHITE,TFT_BLACK);
-      drawUI(tft,"400 us / -10 dBm",8,106,TFT_WHITE,TFT_BLACK);
+      drawUI(tft,String("400 us / ")+String(int(TxTimingTest::PowerDbm))+" dBm",8,106,TFT_WHITE,TFT_BLACK);
       drawUI(tft,"Feste Testsignale",8,128,TFT_LIGHTGREY,TFT_BLACK);
       const char* labels[]={"HF-Timingtest","Referenztest","Zurück"};
       for(int i=0;i<3;i++){
